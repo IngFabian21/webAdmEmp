@@ -13,7 +13,7 @@
   "license": "ISC",
   "author": "Fabian Rodirguez",
   "type": "commonjs",
-  "main": "dashboard.html",
+  "main": "index.html",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "dev": "lite-server"

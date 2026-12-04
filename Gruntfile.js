@@ -39,7 +39,7 @@ module.exports = function (grunt) {
           server: {
             baseDir: "./", // carpeta raíz de tu proyecto
           },
-           startPath: "dashboard.html"
+           startPath: "index.html"
         },
       },
     },
