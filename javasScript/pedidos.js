@@ -108,10 +108,17 @@ document.addEventListener("DOMContentLoaded", function () {
 
                 <td>
                     <h6 class="textSecondary fw-semibold">
-                        <a href="#"
-                           class="eliminarPedido"
+                        <a href="#" class="editarPedido me-2"
                            data-pedido-id="${pedido.id}"
-                           title="Eliminar pedido">
+                           title="Editar pedido"
+                           aria-label="Editar pedido">
+                            <i class="bi bi-pencil-square"></i>
+                        </a>
+
+                        <a href="#" class="eliminarPedido"
+                           data-pedido-id="${pedido.id}"
+                           title="Eliminar pedido"
+                           aria-label="Eliminar pedido">
                             <i class="bi bi-trash"></i>
                         </a>
                     </h6>
@@ -141,7 +148,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
             detalleReferenciasPedido.innerHTML = `
                 <tr>
-                    <td colspan="2" class="text-center">
+                    <td colspan="4" class="text-center">
                         Este pedido no tiene referencias.
                     </td>
                 </tr>
@@ -172,6 +179,26 @@ document.addEventListener("DOMContentLoaded", function () {
                         ${detalle.lot}
                     </h6>
                 </td>
+
+                <td>
+                    <h6 class="textSecondary fw-semibold">
+                        ${formatoCOP(Number(
+                            detalle.unit_price ??
+                            (referencia ? referencia.price : 0)
+                        ))}
+                    </h6>
+                </td>
+
+                <td>
+                    <h6 class="textSecondary fw-semibold">
+                        ${formatoCOP(
+                            Number(
+                                detalle.unit_price ??
+                                (referencia ? referencia.price : 0)
+                            ) * Number(detalle.lot || 0)
+                        )}
+                    </h6>
+                </td>
             `;
 
             detalleReferenciasPedido.appendChild(fila);
@@ -199,26 +226,91 @@ document.addEventListener("DOMContentLoaded", function () {
         mostrarPedidos(pedidosFiltrados);
     }
 
-    // Abrir el detalle correspondiente al hacer clic en refs.
+    // Acciones de la tabla: detalle, edición y eliminación.
     cuerpoTablaPedidos.addEventListener("click", function (evento) {
 
         const enlace = evento.target.closest("[data-pedido-id]");
 
         if (!enlace) return;
 
-        // Solo abrir el modal al pulsar el enlace de referencias.
+        evento.preventDefault();
+
+        const idPedido = Number(enlace.dataset.pedidoId);
+
+        if (enlace.classList.contains("editarPedido")) {
+
+            document.dispatchEvent(
+                new CustomEvent("pedido:editar", {
+                    detail: { id: idPedido }
+                })
+            );
+
+            return;
+        }
+
+        if (enlace.classList.contains("eliminarPedido")) {
+
+            const pedido = obtenerPedido(idPedido);
+
+            if (!pedido) return;
+
+            const hoy = new Date();
+            hoy.setHours(0, 0, 0, 0);
+
+            const fechaPedido = new Date(
+                `${pedido.date_ord}T00:00:00`
+            );
+
+            if (fechaPedido < hoy) {
+
+                alert(
+                    "No se pueden eliminar pedidos de fechas anteriores a hoy."
+                );
+
+                return;
+            }
+
+            if (!confirm(
+                `¿Deseas eliminar el pedido #${idPedido} y todos sus detalles?`
+            )) return;
+
+            const indice = T_ORDERS.findIndex(
+                item => Number(item.id) === idPedido
+            );
+
+            if (indice >= 0) {
+                T_ORDERS.splice(indice, 1);
+            }
+
+            for (let i = DETAILS.length - 1; i >= 0; i--) {
+
+                if (Number(DETAILS[i].id_order) === idPedido) {
+                    DETAILS.splice(i, 1);
+                }
+            }
+
+            buscarPedidos();
+
+            document.dispatchEvent(
+                new Event("pedidos:actualizados")
+            );
+
+            return;
+        }
+
         if (
             enlace.hasAttribute("data-bs-toggle") &&
-            enlace.getAttribute("data-bs-target") ===
-                "#modalMostrarPedido"
+            enlace.getAttribute("data-bs-target") === "#modalMostrarPedido"
         ) {
-            evento.preventDefault();
-
-            mostrarDetallePedido(
-                enlace.dataset.pedidoId
-            );
+            mostrarDetallePedido(idPedido);
         }
     });
+
+    // Permite refrescar la tabla desde otros bloques del archivo.
+    document.addEventListener(
+        "pedidos:actualizados",
+        buscarPedidos
+    );
 
     // Eventos de los filtros.
     filtroFecha.addEventListener("change", buscarPedidos);
@@ -239,6 +331,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
 });
 
+
 /*modal para agregar un pedido*/
 
 document.addEventListener("DOMContentLoaded", function () {
@@ -249,11 +342,27 @@ document.addEventListener("DOMContentLoaded", function () {
 
     const nCliente = document.getElementById("nCliente");
     const fechaPedido = document.getElementById("fecha");
-    const btnConfirmarCliente = document.getElementById("btnConfirmarCliente");
-    const seccionReferencias = document.getElementById("seccionReferencias");
-    const contenedorReferencias = document.getElementById("contenedorReferencias");
-    const btnAgregarReferencia = document.getElementById("btnAgregarReferencia");
-    const btnConfirmarPedido = document.getElementById("btnConfirmarPedido");
+
+    const btnConfirmarCliente = document.getElementById(
+        "btnConfirmarCliente"
+    );
+
+    const seccionReferencias = document.getElementById(
+        "seccionReferencias"
+    );
+
+    const contenedorReferencias = document.getElementById(
+        "contenedorReferencias"
+    );
+
+    const btnAgregarReferencia = document.getElementById(
+        "btnAgregarReferencia"
+    );
+
+    const btnConfirmarPedido = document.getElementById(
+        "btnConfirmarPedido"
+    );
+
     const totalPedido = document.getElementById("totalPedido");
     const mensajePedido = document.getElementById("mensajePedido");
     const modalElemento = document.getElementById("modalAddPedido");
@@ -264,17 +373,27 @@ document.addEventListener("DOMContentLoaded", function () {
         !btnAgregarReferencia || !btnConfirmarPedido ||
         !totalPedido || !mensajePedido || !modalElemento
     ) {
-        console.error("No se encontraron todos los elementos del modal de pedidos.");
+        console.error(
+            "No se encontraron todos los elementos del modal de pedidos."
+        );
         return;
     }
 
     let clienteConfirmado = false;
+
+    const ahora = new Date();
+
+    fechaPedido.min =
+        `${ahora.getFullYear()}-` +
+        `${String(ahora.getMonth() + 1).padStart(2, "0")}-` +
+        `${String(ahora.getDate()).padStart(2, "0")}`;
 
     // =========================================
     // 2. MOSTRAR MENSAJES
     // =========================================
 
     function mostrarMensaje(texto, tipo = "danger") {
+
         mensajePedido.textContent = texto;
         mensajePedido.className = `px-3 text-${tipo}`;
     }
@@ -286,20 +405,27 @@ document.addEventListener("DOMContentLoaded", function () {
     function cargarClientesNuevoPedido() {
 
         if (typeof CLIENTS === "undefined") {
-            mostrarMensaje("No se encontraron los datos de clientes.");
+
+            mostrarMensaje(
+                "No se encontraron los datos de clientes."
+            );
+
             return;
         }
 
         nCliente.innerHTML = "";
 
         const opcionInicial = document.createElement("option");
+
         opcionInicial.value = "";
         opcionInicial.textContent = "Seleccione un cliente";
+
         nCliente.appendChild(opcionInicial);
 
         CLIENTS
             .filter(cliente => cliente.status_ctl === "AC")
             .forEach(cliente => {
+
                 const opcion = document.createElement("option");
 
                 opcion.value = cliente.id;
@@ -319,17 +445,44 @@ document.addEventListener("DOMContentLoaded", function () {
         const fecha = fechaPedido.value;
 
         if (!idCliente || !fecha) {
+
             clienteConfirmado = false;
             seccionReferencias.hidden = true;
 
             mostrarMensaje(
                 "Selecciona un cliente y una fecha antes de continuar."
             );
+
+            return;
+        }
+
+        const hoyLocal = new Date();
+        hoyLocal.setHours(0, 0, 0, 0);
+
+        const fechaSeleccionada = new Date(`${fecha}T00:00:00`);
+
+        if (
+            Number.isNaN(fechaSeleccionada.getTime()) ||
+            fechaSeleccionada < hoyLocal
+        ) {
+
+            clienteConfirmado = false;
+            seccionReferencias.hidden = true;
+            btnConfirmarPedido.disabled = true;
+
+            mostrarMensaje(
+                "La fecha del pedido debe ser hoy o una fecha futura."
+            );
+
             return;
         }
 
         if (typeof CLIENTS === "undefined") {
-            mostrarMensaje("No se encontraron los datos de clientes.");
+
+            mostrarMensaje(
+                "No se encontraron los datos de clientes."
+            );
+
             return;
         }
 
@@ -340,9 +493,14 @@ document.addEventListener("DOMContentLoaded", function () {
         );
 
         if (!clienteExiste) {
+
             clienteConfirmado = false;
             seccionReferencias.hidden = true;
-            mostrarMensaje("El cliente seleccionado no está activo.");
+
+            mostrarMensaje(
+                "El cliente seleccionado no está activo."
+            );
+
             return;
         }
 
@@ -365,10 +523,15 @@ document.addEventListener("DOMContentLoaded", function () {
     fechaPedido.addEventListener("change", invalidarConfirmacion);
 
     function invalidarConfirmacion() {
+
         clienteConfirmado = false;
         seccionReferencias.hidden = true;
         btnConfirmarPedido.disabled = true;
-        mostrarMensaje("Confirma nuevamente el cliente y la fecha.", "warning");
+
+        mostrarMensaje(
+            "Confirma nuevamente el cliente y la fecha.",
+            "warning"
+        );
     }
 
     // =========================================
@@ -378,12 +541,20 @@ document.addEventListener("DOMContentLoaded", function () {
     function agregarFilaReferencia() {
 
         if (!clienteConfirmado) {
-            mostrarMensaje("Primero confirma el cliente y la fecha.");
+
+            mostrarMensaje(
+                "Primero confirma el cliente y la fecha."
+            );
+
             return;
         }
 
         if (typeof REFERENCESS === "undefined") {
-            mostrarMensaje("No se encontraron los datos de referencias.");
+
+            mostrarMensaje(
+                "No se encontraron los datos de referencias."
+            );
+
             return;
         }
 
@@ -392,18 +563,25 @@ document.addEventListener("DOMContentLoaded", function () {
         );
 
         if (referenciasActivas.length === 0) {
-            mostrarMensaje("No hay referencias activas disponibles.");
+
+            mostrarMensaje(
+                "No hay referencias activas disponibles."
+            );
+
             return;
         }
 
         const fila = document.createElement("div");
-        fila.className = "row g-2 align-items-end p-3 border-bottom";
+
+        fila.className =
+            "row g-2 align-items-end p-3 border-bottom";
 
         fila.innerHTML = `
             <div class="col-md-4">
                 <label class="form-label textSecondary fw-semibold">
                     Referencia
                 </label>
+
                 <select class="form-select selectorReferencia">
                     <option value="">Seleccione una referencia</option>
                 </select>
@@ -413,7 +591,9 @@ document.addEventListener("DOMContentLoaded", function () {
                 <label class="form-label textSecondary fw-semibold">
                     Cantidad
                 </label>
-                <input type="number" class="form-control cantidadReferencia"
+
+                <input type="number"
+                    class="form-control cantidadReferencia"
                     min="1" step="1" value="1">
             </div>
 
@@ -421,7 +601,9 @@ document.addEventListener("DOMContentLoaded", function () {
                 <label class="form-label textSecondary fw-semibold">
                     Precio
                 </label>
-                <input type="text" class="form-control precioReferencia"
+
+                <input type="text"
+                    class="form-control precioReferencia"
                     value="$0" disabled>
             </div>
 
@@ -429,14 +611,17 @@ document.addEventListener("DOMContentLoaded", function () {
                 <label class="form-label textSecondary fw-semibold">
                     Subtotal
                 </label>
-                <input type="text" class="form-control subtotalReferencia"
+
+                <input type="text"
+                    class="form-control subtotalReferencia"
                     value="$0" disabled>
             </div>
 
             <div class="col-md-2">
                 <button type="button"
                     class="btn btn-success textMain fw-semibold btnGeneric eliminarFila w-100"
-                    aria-label="Eliminar referencia" title="Eliminar referencia">
+                    aria-label="Eliminar referencia"
+                    title="Eliminar referencia">
                     <i class="bi bi-trash3-fill"></i>
                 </button>
             </div>
@@ -446,31 +631,43 @@ document.addEventListener("DOMContentLoaded", function () {
         const cantidad = fila.querySelector(".cantidadReferencia");
 
         referenciasActivas.forEach(referencia => {
+
             const opcion = document.createElement("option");
+
             opcion.value = referencia.id;
             opcion.textContent = referencia.name_ref;
+
             selector.appendChild(opcion);
         });
 
         selector.addEventListener("change", actualizarTotales);
         cantidad.addEventListener("input", actualizarTotales);
 
-        fila.querySelector(".eliminarFila").addEventListener("click", function () {
-            fila.remove();
-            actualizarTotales();
-        });
+        fila.querySelector(".eliminarFila").addEventListener(
+            "click",
+            function () {
+
+                fila.remove();
+                actualizarTotales();
+            }
+        );
 
         contenedorReferencias.appendChild(fila);
+
         actualizarTotales();
     }
 
-    btnAgregarReferencia.addEventListener("click", agregarFilaReferencia);
+    btnAgregarReferencia.addEventListener(
+        "click",
+        agregarFilaReferencia
+    );
 
     // =========================================
     // 6. CALCULAR PRECIOS Y TOTAL
     // =========================================
 
     function formatoMoneda(valor) {
+
         if (typeof formatoCOP === "function") {
             return formatoCOP(valor);
         }
@@ -493,7 +690,9 @@ document.addEventListener("DOMContentLoaded", function () {
         filas.forEach(fila => {
 
             const selector = fila.querySelector(".selectorReferencia");
-            const campoCantidad = fila.querySelector(".cantidadReferencia");
+            const campoCantidad = fila.querySelector(
+                ".cantidadReferencia"
+            );
 
             const idReferencia = selector.value;
             const cantidad = Number(campoCantidad.value);
@@ -502,7 +701,9 @@ document.addEventListener("DOMContentLoaded", function () {
                 ref => String(ref.id) === String(idReferencia)
             );
 
-            const precio = referencia ? Number(referencia.price) : 0;
+            const precio = referencia
+                ? Number(referencia.price)
+                : 0;
 
             const subtotal =
                 referencia &&
@@ -527,8 +728,7 @@ document.addEventListener("DOMContentLoaded", function () {
     // =========================================
     // 7. CONFIRMAR Y GUARDAR PEDIDO
     // =========================================
-
-    btnConfirmarPedido.addEventListener("click", function () {
+        btnConfirmarPedido.addEventListener("click", function () {
 
         if (
             typeof T_ORDERS === "undefined" ||
@@ -545,6 +745,14 @@ document.addEventListener("DOMContentLoaded", function () {
 
         if (!clienteConfirmado || !idCliente || !fecha) {
             mostrarMensaje("Confirma primero el cliente y la fecha.");
+            return;
+        }
+
+        const hoyValidacion = new Date();
+        hoyValidacion.setHours(0, 0, 0, 0);
+
+        if (new Date(`${fecha}T00:00:00`) < hoyValidacion) {
+            mostrarMensaje("No puedes registrar pedidos con fechas anteriores a hoy.");
             return;
         }
 
@@ -612,7 +820,8 @@ document.addEventListener("DOMContentLoaded", function () {
 
             detallesNuevos.push({
                 id_reference: Number(idReferencia),
-                lot: cantidad
+                lot: cantidad,
+                unit_price: Number(referencia.price)
             });
         }
 
@@ -639,7 +848,8 @@ document.addEventListener("DOMContentLoaded", function () {
             DETAILS.push({
                 id_reference: detalle.id_reference,
                 id_order: nuevoId,
-                lot: detalle.lot
+                lot: detalle.lot,
+                unit_price: detalle.unit_price
             });
         });
 
@@ -651,21 +861,8 @@ document.addEventListener("DOMContentLoaded", function () {
             )
         );
 
-        // Actualizar la tabla de pedidos si existe esa función.
-        if (typeof buscarPedidos === "function") {
-            buscarPedidos();
-        } else if (typeof mostrarPedidos === "function") {
-            mostrarPedidos();
-        } else {
-            console.warn(
-                "El pedido se guardó en memoria, pero no se encontró una función para actualizar la tabla."
-            );
-        }
-
-        // Actualizar las estadísticas si existe una función global.
-        if (typeof mostrarEstadisticas === "function") {
-            mostrarEstadisticas();
-        }
+        // Actualizar tabla, estadísticas y reporte desde los eventos compartidos.
+        document.dispatchEvent(new Event("pedidos:actualizados"));
 
         // Limpiar y cerrar el modal.
         formularioLimpiar();
@@ -1031,6 +1228,27 @@ document.addEventListener("DOMContentLoaded", function () {
         cargarEstadisticasPedidos
     );
 
+    document.addEventListener("pedidos:actualizados", function () {
+
+        const aniosActualizados = [
+            ...new Set(
+                T_ORDERS.map(p => String(p.date_ord).slice(0, 4))
+            )
+        ].sort((a, b) => Number(b) - Number(a));
+
+        const anioActual = selectorAnio.value;
+
+        selectorAnio.innerHTML = aniosActualizados.map(anio => `
+            <option value="${anio}">${anio}</option>
+        `).join("");
+
+        selectorAnio.value = aniosActualizados.includes(anioActual)
+            ? anioActual
+            : (aniosActualizados[0] || "");
+
+        cargarEstadisticasPedidos();
+    });
+
     // Cargar las estadísticas inicialmente.
     cargarEstadisticasPedidos();
 
@@ -1048,7 +1266,7 @@ document.addEventListener("DOMContentLoaded", function () {
     btnGenerarPDF.addEventListener("click", generarPDF);
 
     function generarPDF() {
-        
+
         const fecha = selectorFecha.value;
 
         if (!fecha) {
@@ -1177,8 +1395,6 @@ document.addEventListener("DOMContentLoaded", function () {
         doc.setFontSize(9);
         doc.text(`Pedidos registrados: ${pedidosFecha.length}`, 7, 25);
 
-        
-
         // Dibujar la tabla directamente en el PDF.
         doc.autoTable({
             head: [encabezados],
@@ -1232,20 +1448,17 @@ document.addEventListener("DOMContentLoaded", function () {
             }
         });
 
-        // Descargar el archivo sin mostrar una tabla en la página.
-        doc.save(`reporte_pedidos_${fecha}.pdf`);
+        // Descargar una sola vez y mostrar el mismo PDF mediante una URL temporal.
         const nombreArchivo = `reporte_pedidos_${fecha}.pdf`;
-        const rutaPDF = `./reportesPedidosDiarios/${nombreArchivo}`;
+        const blobPDF = doc.output("blob");
+        const urlPDF = URL.createObjectURL(blobPDF);
+        const visorPDF = document.getElementById("visorPDF");
+
+        if (visorPDF) visorPDF.src = urlPDF;
 
         doc.save(nombreArchivo);
 
-        const visorPDF = document.getElementById("visorPDF");
-
-        if (visorPDF) {
-          visorPDF.src = rutaPDF;
-        }
-
-        mostrarMensaje("El PDF se ha generado y descargado.");
+        mostrarMensaje("El PDF se generó correctamente y se descargó.");
     }
 
     function mostrarMensaje(texto) {
@@ -1275,8 +1488,19 @@ document.addEventListener("DOMContentLoaded", function () {
     // Mostrar todas las referencias al cargar la página.
     mostrarReferencias(REFERENCESS);
 
+    document.addEventListener("referencias:actualizadas", function () {
+        const textoActual = buscarReferencia.value.trim().toLowerCase();
+
+        mostrarReferencias(
+            REFERENCESS.filter(r =>
+                r.name_ref.toLowerCase().includes(textoActual)
+            )
+        );
+    });
+
     // Buscar mientras el usuario escribe.
     buscarReferencia.addEventListener("input", function () {
+
         const texto = buscarReferencia.value.trim().toLowerCase();
 
         const referenciasFiltradas = REFERENCESS.filter(referencia =>
@@ -1406,6 +1630,8 @@ document.addEventListener("DOMContentLoaded", function () {
         referencia.price = precio;
         referencia.status_ref = estado;
 
+        document.dispatchEvent(new Event("referencias:actualizadas"));
+
         // Volver a mostrar los resultados de la búsqueda actual.
         const texto = buscarReferencia.value.trim().toLowerCase();
 
@@ -1414,7 +1640,8 @@ document.addEventListener("DOMContentLoaded", function () {
         );
 
         mostrarReferencias(referenciasFiltradas);
-
+        
+        // Cerrar el modal.
         modalReferencia.hide();
     });
 
@@ -1457,13 +1684,11 @@ document.addEventListener("DOMContentLoaded", function () {
         const nombre = campoNombre.value.trim();
         const precio = Number(campoPrecio.value);
 
-        // Validar los datos ingresados
         if (!nombre || !Number.isFinite(precio) || precio <= 0) {
             alert("Ingresa un nombre y un precio válido mayor que cero.");
             return;
         }
 
-        // Evitar referencias duplicadas por nombre
         const referenciaExiste = REFERENCESS.some(referencia =>
             referencia.name_ref.trim().toLowerCase() === nombre.toLowerCase()
         );
@@ -1473,14 +1698,12 @@ document.addEventListener("DOMContentLoaded", function () {
             return;
         }
 
-        // Generar un ID nuevo a partir de los IDs existentes
         const nuevoId = REFERENCESS.length > 0
             ? Math.max(
                 ...REFERENCESS.map(referencia => Number(referencia.id) || 0)
             ) + 1
             : 1;
 
-        // Crear la referencia con la estructura de los datos ficticios
         const nuevaReferencia = {
             id: nuevoId,
             name_ref: nombre,
@@ -1488,20 +1711,18 @@ document.addEventListener("DOMContentLoaded", function () {
             status_ref: "AC"
         };
 
-        // Agregar la referencia al arreglo
         REFERENCESS.push(nuevaReferencia);
+
+        document.dispatchEvent(new Event("referencias:actualizadas"));
 
         console.log("Referencia agregada:", nuevaReferencia);
 
-        // Actualizar la tabla si existe la función global
         if (typeof mostrarReferencias === "function") {
             mostrarReferencias(REFERENCESS);
         }
 
-        // Limpiar el formulario
         formulario.reset();
 
-        // Cerrar el modal
         const modal = bootstrap.Modal.getInstance(modalElemento);
 
         if (modal) {
@@ -1513,3 +1734,354 @@ document.addEventListener("DOMContentLoaded", function () {
 
 });
 
+
+/* =========================================================
+   EDICIÓN DE PEDIDOS
+   ========================================================= */
+
+document.addEventListener("DOMContentLoaded", function () {
+
+    const modalEl = document.getElementById("modalEditarPedido");
+
+    if (!modalEl) return;
+
+    const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+
+    const idInput = document.getElementById("idPedidoEditar");
+    const clienteSelect = document.getElementById("clientePedidoEditar");
+    const fechaInput = document.getElementById("fechaPedidoEditar");
+    const contenedor = document.getElementById("referenciasPedidoEditar");
+    const total = document.getElementById("totalPedidoEditar");
+    const mensaje = document.getElementById("mensajeEditarPedido");
+    const btnAgregar = document.getElementById("btnAgregarReferenciaEditar");
+    const btnGuardar = document.getElementById("btnGuardarEdicionPedido");
+
+    const moneda = valor => formatoCOP(Number(valor) || 0);
+
+    const hoyISO = () => {
+        const d = new Date();
+
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    };
+
+    function mensajeEditar(texto, tipo = "danger") {
+        mensaje.textContent = texto;
+        mensaje.className = `mt-2 text-${tipo}`;
+    }
+
+    // Agregar una fila de referencia al modal de edición.
+    function agregarFilaEditar(detalle = null) {
+
+        const fila = document.createElement("div");
+
+        fila.className =
+            "row g-2 align-items-end border-bottom py-2 filaEdicionPedido";
+
+        const select = document.createElement("select");
+
+        select.className = "form-select colReferenciaEditar";
+
+        select.innerHTML =
+            '<option value="">Seleccione referencia</option>';
+
+        REFERENCESS
+            .filter(r =>
+                r.status_ref === "AC" ||
+                (detalle && Number(r.id) === Number(detalle.id_reference))
+            )
+            .forEach(r => {
+
+                const op = document.createElement("option");
+
+                op.value = r.id;
+                op.textContent = r.name_ref;
+
+                select.appendChild(op);
+            });
+
+        const cantidad = document.createElement("input");
+
+        cantidad.type = "number";
+        cantidad.min = "1";
+        cantidad.step = "1";
+        cantidad.value = detalle ? detalle.lot : 1;
+        cantidad.className = "form-control colCantidadEditar";
+
+        const precio = document.createElement("input");
+
+        precio.type = "number";
+        precio.min = "0";
+        precio.step = "1";
+
+        precio.value = detalle
+            ? Number(
+                detalle.unit_price ??
+                obtenerReferencia(detalle.id_reference)?.price ??
+                0
+            )
+            : "";
+
+        precio.className = "form-control colPrecioEditar";
+
+        const eliminar = document.createElement("button");
+
+        eliminar.type = "button";
+        eliminar.className =
+            "btn btn-outline-danger btnEliminarDetalleEditar";
+
+        eliminar.innerHTML = '<i class="bi bi-trash"></i>';
+        eliminar.title = "Quitar referencia";
+
+        const c1 = document.createElement("div");
+        c1.className = "col-md-5";
+        c1.innerHTML = '<label class="form-label">Referencia</label>';
+        c1.appendChild(select);
+
+        const c2 = document.createElement("div");
+        c2.className = "col-md-2";
+        c2.innerHTML = '<label class="form-label">Cantidad</label>';
+        c2.appendChild(cantidad);
+
+        const c3 = document.createElement("div");
+        c3.className = "col-md-3";
+        c3.innerHTML = '<label class="form-label">Precio unitario</label>';
+        c3.appendChild(precio);
+
+        const c4 = document.createElement("div");
+        c4.className = "col-md-2";
+        c4.appendChild(eliminar);
+
+        fila.append(c1, c2, c3, c4);
+
+        select.value = detalle
+            ? String(detalle.id_reference)
+            : "";
+
+        [select, cantidad, precio].forEach(elemento => {
+            elemento.addEventListener("input", calcularTotal);
+        });
+
+        eliminar.addEventListener("click", () => {
+            fila.remove();
+            calcularTotal();
+        });
+
+        contenedor.appendChild(fila);
+
+        calcularTotal();
+    }
+
+    // Calcular el total del pedido editado.
+    function calcularTotal() {
+
+        let suma = 0;
+
+        contenedor.querySelectorAll(".filaEdicionPedido").forEach(fila => {
+
+            const cantidad = Number(
+                fila.querySelector(".colCantidadEditar").value
+            );
+
+            const precio = Number(
+                fila.querySelector(".colPrecioEditar").value
+            );
+
+            if (
+                Number.isInteger(cantidad) &&
+                cantidad > 0 &&
+                Number.isFinite(precio) &&
+                precio >= 0
+            ) {
+                suma += cantidad * precio;
+            }
+        });
+
+        total.textContent = moneda(suma);
+    }
+
+    // Abrir el modal con la información del pedido.
+    function abrirEdicion(id) {
+
+        const pedido = T_ORDERS.find(
+            p => Number(p.id) === Number(id)
+        );
+
+        if (!pedido) return;
+
+        if (pedido.date_ord < hoyISO()) {
+            alert(
+                "Solo se pueden editar pedidos de hoy o fechas futuras."
+            );
+            return;
+        }
+
+        idInput.value = pedido.id;
+
+        fechaInput.min = hoyISO();
+        fechaInput.value = pedido.date_ord;
+
+        clienteSelect.innerHTML =
+            '<option value="">Seleccione un cliente</option>';
+
+        CLIENTS
+            .filter(c =>
+                c.status_ctl === "AC" ||
+                Number(c.id) === Number(pedido.id_cliente)
+            )
+            .forEach(c => {
+
+                const op = document.createElement("option");
+
+                op.value = c.id;
+                op.textContent = c.name_ctl;
+
+                clienteSelect.appendChild(op);
+            });
+
+        clienteSelect.value = pedido.id_cliente;
+
+        contenedor.innerHTML = "";
+
+        obtenerDetallesPedido(pedido.id).forEach(detalle => {
+            agregarFilaEditar(detalle);
+        });
+
+        mensajeEditar("");
+
+        modal.show();
+    }
+
+    // Escuchar la solicitud de edición desde la tabla.
+    document.addEventListener("pedido:editar", evento => {
+        abrirEdicion(evento.detail.id);
+    });
+
+    // Agregar nuevas referencias al pedido.
+    btnAgregar.addEventListener("click", () => {
+        agregarFilaEditar();
+    });
+
+    // Guardar los cambios.
+    btnGuardar.addEventListener("click", () => {
+
+        const id = Number(idInput.value);
+
+        const pedido = T_ORDERS.find(
+            p => Number(p.id) === id
+        );
+
+        if (!pedido) {
+            return mensajeEditar("No se encontró el pedido.");
+        }
+
+        const fecha = fechaInput.value;
+
+        if (!clienteSelect.value || !fecha) {
+            return mensajeEditar("Selecciona cliente y fecha.");
+        }
+
+        if (fecha < hoyISO()) {
+            return mensajeEditar(
+                "La fecha debe ser hoy o posterior."
+            );
+        }
+
+        const cliente = CLIENTS.find(
+            c => Number(c.id) === Number(clienteSelect.value)
+        );
+
+        if (
+            !cliente ||
+            (
+                cliente.status_ctl !== "AC" &&
+                Number(cliente.id) !== Number(pedido.id_cliente)
+            )
+        ) {
+            return mensajeEditar("Selecciona un cliente activo.");
+        }
+
+        const nuevos = [];
+
+        for (
+            const fila of contenedor.querySelectorAll(
+                ".filaEdicionPedido"
+            )
+        ) {
+
+            const refId = Number(
+                fila.querySelector(".colReferenciaEditar").value
+            );
+
+            const cantidad = Number(
+                fila.querySelector(".colCantidadEditar").value
+            );
+
+            const precio = Number(
+                fila.querySelector(".colPrecioEditar").value
+            );
+
+            const referencia = REFERENCESS.find(
+                r => Number(r.id) === refId
+            );
+
+            if (
+                !referencia ||
+                !Number.isInteger(cantidad) ||
+                cantidad <= 0 ||
+                !Number.isFinite(precio) ||
+                precio <= 0
+            ) {
+                return mensajeEditar(
+                    "Revisa las referencias, cantidades y precios. El precio debe ser mayor que cero."
+                );
+            }
+
+            if (nuevos.some(d => d.id_reference === refId)) {
+                return mensajeEditar(
+                    "No repitas referencias; modifica la cantidad en una sola fila."
+                );
+            }
+
+            nuevos.push({
+                id_reference: refId,
+                id_order: id,
+                lot: cantidad,
+                unit_price: precio
+            });
+        }
+
+        if (nuevos.length === 0) {
+            return mensajeEditar(
+                "El pedido debe tener al menos una referencia."
+            );
+        }
+
+        // Actualizar los datos del pedido.
+        pedido.id_cliente = Number(cliente.id);
+        pedido.date_ord = fecha;
+
+        // Reemplazar los detalles anteriores.
+        for (let i = DETAILS.length - 1; i >= 0; i--) {
+
+            if (Number(DETAILS[i].id_order) === id) {
+                DETAILS.splice(i, 1);
+            }
+        }
+
+        nuevos.forEach(detalle => {
+            DETAILS.push(detalle);
+        });
+
+        modal.hide();
+
+        document.dispatchEvent(
+            new Event("pedidos:actualizados")
+        );
+
+        mensajeEditar(
+            "Pedido actualizado correctamente.",
+            "success"
+        );
+    });
+
+});

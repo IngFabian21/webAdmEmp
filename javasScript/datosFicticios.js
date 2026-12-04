@@ -110,59 +110,67 @@ const CLIENTS = [
 const COLLECTIONS = [
     {
         id_cliente: 1,
+        id_order: 1001,
         date_cllt: "2026-09-01",
         status_cllt: "PA",
-        sale_value: 1850000,
-        collection_value: 1850000
+        sale_value: 890000,
+        collection_value: 890000
     },
     {
         id_cliente: 2,
+        id_order: 1002,
         date_cllt: "2026-09-05",
-        status_cllt: "PA",
-        sale_value: 920000,
-        collection_value: 700000
+        status_cllt: "AB",
+        sale_value: 416000,
+        collection_value: 316522
     },
     {
         id_cliente: 3,
+        id_order: 1003,
         date_cllt: "2026-09-08",
         status_cllt: "PE",
-        sale_value: 1250000,
+        sale_value: 560000,
         collection_value: 0
     },
     {
         id_cliente: 4,
+        id_order: 1004,
         date_cllt: "2026-09-10",
-        status_cllt: "PA",
-        sale_value: 2400000,
-        collection_value: 1800000
+        status_cllt: "AB",
+        sale_value: 830000,
+        collection_value: 622500
     },
     {
         id_cliente: 5,
+        id_order: 1005,
         date_cllt: "2026-09-12",
         status_cllt: "PE",
-        sale_value: 780000,
+        sale_value: 445000,
         collection_value: 0
     },
     {
         id_cliente: 7,
+        id_order: 1006,
         date_cllt: "2026-09-15",
         status_cllt: "PA",
-        sale_value: 1560000,
-        collection_value: 1560000
+        sale_value: 690000,
+        collection_value: 690000
     },
     {
         id_cliente: 8,
+        id_order: 1007,
         date_cllt: "2026-09-18",
-        status_cllt: "PE",
-        sale_value: 2100000,
-        collection_value: 500000
+        status_cllt: "AB",
+        sale_value: 890000,
+        collection_value: 211905
     },
     {
         id_cliente: 1,
+        id_order: 1008,
         date_cllt: "2026-09-20",
         status_cllt: "PA",
-        sale_value: 980000,
-        collection_value: 980000
+        sale_value: 790000,
+        collection_value: 790000
     }
 ];
 // Historial de abonos realizados
@@ -285,100 +293,124 @@ const REFERENCESS = [
    ============================================================ */
 
 const DETAILS = [
+    // Pedido 1001
     {
         id_reference: 1,
         id_order: 1001,
-        lot: 20
+        lot: 20,
+        unit_price: 18000
     },
     {
         id_reference: 3,
         id_order: 1001,
-        lot: 15
+        lot: 15,
+        unit_price: 22000
     },
     {
         id_reference: 2,
         id_order: 1001,
-        lot: 10
+        lot: 10,
+        unit_price: 20000
     },
 
+    // Pedido 1002
     {
         id_reference: 1,
         id_order: 1002,
-        lot: 12
+        lot: 12,
+        unit_price: 18000
     },
     {
         id_reference: 4,
         id_order: 1002,
-        lot: 8
+        lot: 8,
+        unit_price: 25000
     },
 
+    // Pedido 1003
     {
         id_reference: 2,
         id_order: 1003,
-        lot: 20
+        lot: 20,
+        unit_price: 20000
     },
     {
         id_reference: 5,
         id_order: 1003,
-        lot: 10
+        lot: 10,
+        unit_price: 16000
     },
 
+    // Pedido 1004
     {
         id_reference: 3,
         id_order: 1004,
-        lot: 25
+        lot: 25,
+        unit_price: 22000
     },
     {
         id_reference: 6,
         id_order: 1004,
-        lot: 10
+        lot: 10,
+        unit_price: 28000
     },
 
+    // Pedido 1005
     {
         id_reference: 1,
         id_order: 1005,
-        lot: 15
+        lot: 15,
+        unit_price: 18000
     },
     {
         id_reference: 7,
         id_order: 1005,
-        lot: 5
+        lot: 5,
+        unit_price: 35000
     },
 
+    // Pedido 1006
     {
         id_reference: 4,
         id_order: 1006,
-        lot: 18
+        lot: 18,
+        unit_price: 25000
     },
     {
         id_reference: 2,
         id_order: 1006,
-        lot: 12
+        lot: 12,
+        unit_price: 20000
     },
 
+    // Pedido 1007
     {
         id_reference: 6,
         id_order: 1007,
-        lot: 20
+        lot: 20,
+        unit_price: 28000
     },
     {
         id_reference: 3,
         id_order: 1007,
-        lot: 15
+        lot: 15,
+        unit_price: 22000
     },
 
+    // Pedido 1008
     {
         id_reference: 1,
         id_order: 1008,
-        lot: 30
+        lot: 30,
+        unit_price: 18000
     },
     {
         id_reference: 4,
         id_order: 1008,
-        lot: 10
+        lot: 10,
+        unit_price: 25000
     }
 ];
-
 
 /* ============================================================
    CONCEPT_DETAILS
@@ -386,60 +418,60 @@ const DETAILS = [
 
 const CONCEPT_DETAILS = [
     {
-        id: 1,
-        name_detail: "Venta de pedidos",
-        type: "IN",
+        id_concept: 1,
+        name_concept: "Venta de pedidos",
+        type_concept: "IN",
         description: "Ingreso generado por venta de referencias",
-        value: 1850000
+        status_concept: "AC"
     },
     {
-        id: 2,
-        name_detail: "Compra de materia prima",
-        type: "OUT",
+        id_concept: 2,
+        name_concept: "Compra de materia prima",
+        type_concept: "OUT",
         description: "Compra de insumos para producción",
-        value: 650000
+        status_concept: "AC"
     },
     {
-        id: 3,
-        name_detail: "Transporte",
-        type: "OUT",
+        id_concept: 3,
+        name_concept: "Transporte",
+        type_concept: "OUT",
         description: "Gastos de transporte y distribución",
-        value: 180000
+        status_concept: "AC"
     },
     {
-        id: 4,
-        name_detail: "Servicios públicos",
-        type: "OUT",
+        id_concept: 4,
+        name_concept: "Servicios públicos",
+        type_concept: "OUT",
         description: "Pago de servicios del establecimiento",
-        value: 320000
+        status_concept: "AC"
     },
     {
-        id: 5,
-        name_detail: "Venta de pedido especial",
-        type: "IN",
+        id_concept: 5,
+        name_concept: "Venta de pedido especial",
+        type_concept: "IN",
         description: "Ingreso por pedido especial",
-        value: 980000
+        status_concept: "AC"
     },
     {
-        id: 6,
-        name_detail: "Mantenimiento",
-        type: "OUT",
+        id_concept: 6,
+        name_concept: "Mantenimiento",
+        type_concept: "OUT",
         description: "Mantenimiento de equipos",
-        value: 250000
+        status_concept: "AC"
     },
     {
-        id: 7,
-        name_detail: "Otros ingresos",
-        type: "IN",
+        id_concept: 7,
+        name_concept: "Otros ingresos",
+        type_concept: "IN",
         description: "Otros ingresos operativos",
-        value: 300000
+        status_concept: "AC"
     },
     {
-        id: 8,
-        name_detail: "Otros gastos",
-        type: "OUT",
+        id_concept: 8,
+        name_concept: "Otros gastos",
+        type_concept: "OUT",
         description: "Gastos operativos varios",
-        value: 120000
+        status_concept: "AC"
     }
 ];
 
@@ -450,70 +482,78 @@ const CONCEPT_DETAILS = [
 
 const ACCOUNTINGS = [
     {
-        id_detail: 1,
-        date_acc: "2026-09-02",
-        input_acc: 540000,
-        output_acc: 0,
-        total: 540000
+        id_accounting: 1,
+        id_concept: 1,
+        id_user: 1,
+        date_accounting: "2026-09-02",
+        amount: 540000,
+        description: "Venta de pedidos"
     },
     {
-        id_detail: 2,
-        date_acc: "2026-09-03",
-        input_acc: 0,
-        output_acc: 650000,
-        total: -650000
+        id_accounting: 2,
+        id_concept: 2,
+        id_user: 1,
+        date_accounting: "2026-09-03",
+        amount: 650000,
+        description: "Compra de materia prima"
     },
     {
-        id_detail: 3,
-        date_acc: "2026-09-05",
-        input_acc: 0,
-        output_acc: 180000,
-        total: -180000
+        id_accounting: 3,
+        id_concept: 3,
+        id_user: 1,
+        date_accounting: "2026-09-05",
+        amount: 180000,
+        description: "Pago de transporte"
     },
     {
-        id_detail: 4,
-        date_acc: "2026-09-08",
-        input_acc: 0,
-        output_acc: 320000,
-        total: -320000
+        id_accounting: 4,
+        id_concept: 4,
+        id_user: 1,
+        date_accounting: "2026-09-08",
+        amount: 320000,
+        description: "Pago de servicios públicos"
     },
     {
-        id_detail: 5,
-        date_acc: "2026-09-10",
-        input_acc: 980000,
-        output_acc: 0,
-        total: 980000
+        id_accounting: 5,
+        id_concept: 5,
+        id_user: 1,
+        date_accounting: "2026-09-10",
+        amount: 980000,
+        description: "Venta de pedido especial"
     },
     {
-        id_detail: 1,
-        date_acc: "2026-09-12",
-        input_acc: 1250000,
-        output_acc: 0,
-        total: 1250000
+        id_accounting: 6,
+        id_concept: 1,
+        id_user: 1,
+        date_accounting: "2026-09-12",
+        amount: 1250000,
+        description: "Venta de pedidos"
     },
     {
-        id_detail: 6,
-        date_acc: "2026-09-15",
-        input_acc: 0,
-        output_acc: 250000,
-        total: -250000
+        id_accounting: 7,
+        id_concept: 6,
+        id_user: 1,
+        date_accounting: "2026-09-15",
+        amount: 250000,
+        description: "Mantenimiento de equipos"
     },
     {
-        id_detail: 7,
-        date_acc: "2026-09-18",
-        input_acc: 300000,
-        output_acc: 0,
-        total: 300000
+        id_accounting: 8,
+        id_concept: 7,
+        id_user: 1,
+        date_accounting: "2026-09-18",
+        amount: 300000,
+        description: "Otros ingresos"
     },
     {
-        id_detail: 8,
-        date_acc: "2026-09-20",
-        input_acc: 0,
-        output_acc: 120000,
-        total: -120000
+        id_accounting: 9,
+        id_concept: 8,
+        id_user: 1,
+        date_accounting: "2026-09-20",
+        amount: 120000,
+        description: "Gastos operativos varios"
     }
 ];
-
 
 /* ============================================================
    UNIT_TYPES
@@ -1006,16 +1046,13 @@ function calcularTotalPedido(idOrder) {
 
     return detalles.reduce((total, detalle) => {
 
-        const referencia = obtenerReferencia(
-            detalle.id_reference
-        );
+        const referencia = obtenerReferencia(detalle.id_reference);
 
-        if (!referencia) {
-            return total;
-        }
+        const precio = Number.isFinite(Number(detalle.unit_price))
+            ? Number(detalle.unit_price)
+            : (referencia ? Number(referencia.price) : 0);
 
-        return total +
-            (referencia.price * detalle.lot);
+        return total + precio * (Number(detalle.lot) || 0);
 
     }, 0);
 }
@@ -1064,47 +1101,33 @@ function stockProducto(idProducto) {
 }
 
 
-/*
- * Calcular total de ingresos
- */
+function obtenerTipoConcepto(idConcepto) {
+    const concepto = CONCEPT_DETAILS.find(
+        concepto => concepto.id_concept === idConcepto
+    );
+
+    return concepto ? concepto.type_concept : null;
+}
+
 function totalIngresos() {
-
-    return ACCOUNTINGS.reduce(
-        (total, cuenta) => {
-
-            return total + cuenta.input_acc;
-
-        },
-        0
-    );
+    return ACCOUNTINGS.reduce((total, movimiento) => {
+        return obtenerTipoConcepto(movimiento.id_concept) === "IN"
+            ? total + Number(movimiento.amount || 0)
+            : total;
+    }, 0);
 }
 
-
-/*
- * Calcular total de gastos
- */
 function totalGastos() {
-
-    return ACCOUNTINGS.reduce(
-        (total, cuenta) => {
-
-            return total + cuenta.output_acc;
-
-        },
-        0
-    );
+    return ACCOUNTINGS.reduce((total, movimiento) => {
+        return obtenerTipoConcepto(movimiento.id_concept) === "OUT"
+            ? total + Number(movimiento.amount || 0)
+            : total;
+    }, 0);
 }
 
-
-/*
- * Calcular balance actual
- */
 function balanceActual() {
-
     return totalIngresos() - totalGastos();
-
 }
-
 
 /*
  * Formato de dinero colombiano

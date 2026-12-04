@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="es-CO">
 
 <head>
     <meta charset="UTF-8">
@@ -216,7 +216,7 @@
                                     </tbody>
                                 </table>
                                 <div class="modal fade" id="modalMostrarPedido" tabindex="-1"
-                                    aria-labelledby="modalMostrarPedido" aria-hidden="true">
+                                    aria-labelledby="TituloModalPedido" aria-hidden="true">
                                     <div class="modal-dialog">
                                         <div class="modal-content">
                                             <div class="modal-header">
@@ -231,12 +231,48 @@
                                                         <tr>
                                                             <th>Refencia</th>
                                                             <th>Cantidad</th>
+                                                            <th>Precio unitario</th>
+                                                            <th>Subtotal</th>
                                                         </tr>
                                                     </thead>
                                                     <tbody id="detalleReferenciasPedido">
                                                          <!-- JavaScript insertará las referencias aquí-->
                                                     </tbody>
                                                 </table>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <!-- Modal para editar pedidos -->
+                                <div class="modal fade" id="modalEditarPedido" tabindex="-1" aria-labelledby="tituloModalEditarPedido" aria-hidden="true">
+                                    <div class="modal-dialog modal-lg">
+                                        <div class="modal-content">
+                                            <div class="modal-header">
+                                                <h1 class="modal-title fs-5" id="tituloModalEditarPedido">Editar pedido</h1>
+                                                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                                            </div>
+                                            <div class="modal-body">
+                                                <input type="hidden" id="idPedidoEditar">
+                                                <div class="row g-3">
+                                                    <div class="col-md-6">
+                                                        <label for="clientePedidoEditar" class="form-label textSecondary fw-semibold">Cliente</label>
+                                                        <select id="clientePedidoEditar" class="form-select" required></select>
+                                                    </div>
+                                                    <div class="col-md-6">
+                                                        <label for="fechaPedidoEditar" class="form-label textSecondary fw-semibold">Fecha</label>
+                                                        <input type="date" id="fechaPedidoEditar" class="form-control" required>
+                                                    </div>
+                                                </div>
+                                                <div id="referenciasPedidoEditar" class="mt-3"></div>
+                                                <button type="button" class="btn btn-secondary textMain fw-semibold btnGeneric mt-2" id="btnAgregarReferenciaEditar">
+                                                    <i class="bi bi-plus-circle"></i> Agregar referencia
+                                                </button>
+                                                <div class="text-end mt-3 fw-semibold">Total: <span id="totalPedidoEditar">$0</span></div>
+                                                <div id="mensajeEditarPedido" class="mt-2" role="status"></div>
+                                            </div>
+                                            <div class="modal-footer">
+                                                <button type="button" class="btn btn-secondary textMain fw-semibold btnGeneric" id="btnGuardarEdicionPedido">Guardar cambios</button>
+                                                <button type="button" class="btn btn-outline-dark" data-bs-dismiss="modal">Cancelar</button>
                                             </div>
                                         </div>
                                     </div>
@@ -293,7 +329,7 @@
                                     data-bs-target="#modalAddRef" id="btnGeneric">
                                     <i class="bi bi-plus-square"></i> Agregar referencia
                                 </button>
-                                <div class="modal fade" id="modalAddRef" tabindex="-1" aria-labelledby="modalAddRef" aria-hidden="true">
+                                <div class="modal fade" id="modalAddRef" tabindex="-1" aria-labelledby="tituloModalAddRef" aria-hidden="true">
                                     <div class="modal-dialog">
                                         <div class="modal-content">
                                             <div class="modal-header">

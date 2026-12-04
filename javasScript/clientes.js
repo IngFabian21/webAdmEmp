@@ -1,51 +1,137 @@
 
-/* Consulta, búsqueda y actualización de clientes */
 document.addEventListener("DOMContentLoaded", function () {
+
+    // =====================================================
+    // 1. ELEMENTOS Y VALIDACIÓN INICIAL
+    // =====================================================
 
     const buscarCliente = document.getElementById("buscarCliente");
     const tablaClientes = document.getElementById("tablaClientes");
-    const formulario = document.getElementById("formActualizarCliente");
-    const modalElemento = document.getElementById("modalActualizarCliente");
 
-    if (!buscarCliente || !tablaClientes || !formulario || !modalElemento) {
-        return;
-    }
+    const formularioEditar = document.getElementById("formActualizarCliente");
+    const modalEditarElemento = document.getElementById("modalActualizarCliente");
+
+    const formularioAgregar = document.getElementById("formAddCliente");
+    const modalAgregarElemento = document.getElementById("modalAddCliente");
+
+    const selectorAnio = document.getElementById("anioEstClientes");
+    const encabezadoEstadisticas = document.getElementById("encabezadoEstClientes");
+    const tablaEstadisticas = document.getElementById("tablaEstClientes");
+    const contenedorGrafico = document.getElementById("estClientes");
 
     if (typeof CLIENTS === "undefined") {
         console.error("No se encontró el arreglo CLIENTS.");
         return;
     }
 
-    const modalCliente = bootstrap.Modal.getOrCreateInstance(modalElemento);
+    const modalEditar = modalEditarElemento
+        ? bootstrap.Modal.getOrCreateInstance(modalEditarElemento)
+        : null;
 
-    // Mostrar todos los clientes al cargar la página.
-    mostrarClientes(CLIENTS);
+    const modalAgregar = modalAgregarElemento
+        ? bootstrap.Modal.getOrCreateInstance(modalAgregarElemento)
+        : null;
 
-    // Búsqueda dinámica por nombre.
-    buscarCliente.addEventListener("input", function () {
+    const meses = [
+        "Enero", "Febrero", "Marzo", "Abril",
+        "Mayo", "Junio", "Julio", "Agosto",
+        "Septiembre", "Octubre", "Noviembre", "Diciembre"
+    ];
 
-        const texto = buscarCliente.value.trim().toLowerCase();
+    let graficoClientes = null;
 
-        const clientesFiltrados = CLIENTS.filter(cliente =>
-            String(cliente.name_ctl || "").toLowerCase().includes(texto)
+    // =====================================================
+    // 2. FUNCIONES GENERALES
+    // =====================================================
+
+    function obtenerClientePorId(id) {
+        return CLIENTS.find(cliente =>
+            String(cliente.id) === String(id)
         );
+    }
 
-        mostrarClientes(clientesFiltrados);
-    });
+    function obtenerSiguienteId() {
+        if (CLIENTS.length === 0) return 1;
 
-    // Generar las filas de la tabla.
-    function mostrarClientes(clientes) {
+        return Math.max(
+            ...CLIENTS.map(cliente => Number(cliente.id) || 0)
+        ) + 1;
+    }
+
+    function obtenerTextoBusqueda() {
+        return buscarCliente
+            ? buscarCliente.value.trim().toLowerCase()
+            : "";
+    }
+
+    function filtrarClientes() {
+        const texto = obtenerTextoBusqueda();
+
+        return CLIENTS.filter(cliente => {
+            const nombre = String(cliente.name_ctl || "").toLowerCase();
+            const celular = String(cliente.phone || "").toLowerCase();
+            const direccion = String(cliente.address_ctl || "").toLowerCase();
+
+            return (
+                nombre.includes(texto) ||
+                celular.includes(texto) ||
+                direccion.includes(texto)
+            );
+        });
+    }
+
+    function validarCampos(nombre, celular, direccion) {
+        if (!nombre || !celular || !direccion) {
+            alert("Completa todos los campos del cliente.");
+            return false;
+        }
+
+        const numeroLimpio = celular.replace(/\D/g, "");
+
+        if (numeroLimpio.length !== 10) {
+            alert("El número celular debe contener 10 dígitos.");
+            return false;
+        }
+
+        return true;
+    }
+
+    function celularDuplicado(celular, idExcluir = null) {
+        const numeroLimpio = celular.replace(/\D/g, "");
+
+        return CLIENTS.some(cliente => {
+            if (idExcluir !== null &&
+                String(cliente.id) === String(idExcluir)) {
+                return false;
+            }
+
+            const celularExistente = String(cliente.phone || "")
+                .replace(/\D/g, "");
+
+            return celularExistente === numeroLimpio;
+        });
+    }
+
+    // =====================================================
+    // 3. CONSULTAR Y MOSTRAR CLIENTES
+    // =====================================================
+
+    function mostrarClientes(clientes = filtrarClientes()) {
+
+        if (!tablaClientes) return;
 
         tablaClientes.innerHTML = "";
 
         if (clientes.length === 0) {
-            tablaClientes.innerHTML = `
-                <tr>
-                    <td colspan="5" class="text-center textSecondary">
-                        No se encontraron clientes.
-                    </td>
-                </tr>
-            `;
+            const fila = document.createElement("tr");
+            const celda = document.createElement("td");
+
+            celda.colSpan = 5;
+            celda.className = "text-center textSecondary";
+            celda.textContent = "No se encontraron clientes.";
+
+            fila.appendChild(celda);
+            tablaClientes.appendChild(fila);
             return;
         }
 
@@ -57,274 +143,302 @@ document.addEventListener("DOMContentLoaded", function () {
                 ? "Activo"
                 : "Inactivo";
 
-            fila.innerHTML = `
-                <td>
-                    <h6 class="textSecondary fw-semibold">
-                        ${escaparHTML(cliente.name_ctl)}
-                    </h6>
-                </td>
+            const datos = [
+                cliente.name_ctl || "",
+                cliente.phone || "",
+                cliente.address_ctl || "",
+                estado
+            ];
 
-                <td>
-                    <h6 class="textSecondary fw-semibold">
-                        ${escaparHTML(cliente.phone ?? "")}
-                    </h6>
-                </td>
+            datos.forEach((dato, indice) => {
+                const celda = document.createElement("td");
+                const texto = document.createElement("h6");
 
-                <td>
-                    <h6 class="textSecondary fw-semibold">
-                        ${escaparHTML(cliente.address_ctl ?? "")}
-                    </h6>
-                </td>
+                texto.className = "textSecondary fw-semibold";
+                texto.textContent = dato;
 
-                <td>
-                    <h6 class="textSecondary fw-semibold">
-                        ${estado}
-                    </h6>
-                </td>
+                celda.appendChild(texto);
+                fila.appendChild(celda);
+            });
 
-                <td>
-                    <h6 class="textSecondary fw-semibold">
-                        <a href="#"
-                           class="editarCliente"
-                           data-id="${cliente.id}"
-                           title="Actualizar cliente"
-                           aria-label="Actualizar cliente">
-                            <i class="bi bi-pencil-square"></i>
-                        </a>
-                    </h6>
-                </td>
-            `;
+            const celdaAcciones = document.createElement("td");
+            const enlaceEditar = document.createElement("a");
+
+            enlaceEditar.href = "#";
+            enlaceEditar.className = "editarCliente";
+            enlaceEditar.dataset.id = cliente.id;
+            enlaceEditar.title = "Actualizar cliente";
+            enlaceEditar.setAttribute("aria-label", "Actualizar cliente");
+
+            const icono = document.createElement("i");
+            icono.className = "bi bi-pencil-square";
+
+            enlaceEditar.appendChild(icono);
+            celdaAcciones.appendChild(enlaceEditar);
+            fila.appendChild(celdaAcciones);
 
             tablaClientes.appendChild(fila);
         });
     }
 
-    // Abrir el modal y cargar los datos actuales.
-    tablaClientes.addEventListener("click", function (evento) {
+    if (buscarCliente && tablaClientes) {
+        buscarCliente.addEventListener("input", function () {
+            mostrarClientes();
+        });
 
-        const botonEditar = evento.target.closest(".editarCliente");
+        mostrarClientes();
+    }
 
-        if (!botonEditar) return;
+    // =====================================================
+    // 4. CARGAR CLIENTE EN EL MODAL DE EDICIÓN
+    // =====================================================
 
-        evento.preventDefault();
+    if (tablaClientes && modalEditar) {
 
-        const id = Number(botonEditar.dataset.id);
+        tablaClientes.addEventListener("click", function (evento) {
 
-        const cliente = CLIENTS.find(item => Number(item.id) === id);
+            const botonEditar = evento.target.closest(".editarCliente");
 
-        if (!cliente) return;
+            if (!botonEditar) return;
 
-        document.getElementById("idClienteEditar").value = cliente.id;
-        document.getElementById("nombreClienteEditar").value = cliente.name_ctl;
-        document.getElementById("celularClienteEditar").value = cliente.phone ?? "";
-        document.getElementById("direccionClienteEditar").value = cliente.address_ctl ?? "";
-        document.getElementById("estadoClienteEditar").value = cliente.status_ctl;
+            evento.preventDefault();
 
-        modalCliente.show();
-    });
+            const cliente = obtenerClientePorId(botonEditar.dataset.id);
 
-    // Guardar cambios del cliente.
-    formulario.addEventListener("submit", function (evento) {
+            if (!cliente) {
+                alert("No se encontró el cliente seleccionado.");
+                return;
+            }
 
-        evento.preventDefault();
+            document.getElementById("idClienteEditar").value = cliente.id;
+            document.getElementById("nombreClienteEditar").value =
+                cliente.name_ctl || "";
+            document.getElementById("celularClienteEditar").value =
+                cliente.phone || "";
+            document.getElementById("direccionClienteEditar").value =
+                cliente.address_ctl || "";
+            document.getElementById("estadoClienteEditar").value =
+                cliente.status_ctl || "AC";
 
-        const id = Number(document.getElementById("idClienteEditar").value);
-        const nombre = document.getElementById("nombreClienteEditar").value.trim();
-        const celular = document.getElementById("celularClienteEditar").value.trim();
-        const direccion = document.getElementById("direccionClienteEditar").value.trim();
-        const estado = document.getElementById("estadoClienteEditar").value;
+            modalEditar.show();
+        });
+    }
 
-        if (!nombre || !celular || !direccion) {
-            alert("Completa todos los campos del cliente.");
+    // =====================================================
+    // 5. ACTUALIZAR CLIENTE
+    // =====================================================
+
+    if (formularioEditar) {
+
+        formularioEditar.addEventListener("submit", function (evento) {
+
+            evento.preventDefault();
+
+            const id = document.getElementById("idClienteEditar").value;
+            const nombre = document.getElementById("nombreClienteEditar").value.trim();
+            const celular = document.getElementById("celularClienteEditar").value.trim();
+            const direccion = document.getElementById("direccionClienteEditar").value.trim();
+            const estado = document.getElementById("estadoClienteEditar").value;
+
+            if (!validarCampos(nombre, celular, direccion)) return;
+
+            const cliente = obtenerClientePorId(id);
+
+            if (!cliente) {
+                alert("No se encontró el cliente que deseas actualizar.");
+                return;
+            }
+
+            if (celularDuplicado(celular, id)) {
+                alert("Ya existe otro cliente registrado con ese número celular.");
+                return;
+            }
+
+            cliente.name_ctl = nombre;
+            cliente.phone = celular.replace(/\D/g, "");
+            cliente.address_ctl = direccion;
+            cliente.status_ctl = estado;
+
+            mostrarClientes();
+
+            modalEditar.hide();
+
+            alert("Los datos del cliente se actualizaron correctamente.");
+        });
+    }
+
+    // =====================================================
+    // 6. AGREGAR NUEVO CLIENTE
+    // =====================================================
+
+    if (formularioAgregar) {
+
+        formularioAgregar.addEventListener("submit", function (evento) {
+
+            evento.preventDefault();
+
+            const campoNombre = document.getElementById("nombreNuevoCliente");
+            const campoCelular = document.getElementById("celularNuevoCliente");
+            const campoDireccion = document.getElementById("direccionNuevoCliente");
+
+            if (!campoNombre || !campoCelular || !campoDireccion) {
+                console.error("No se encontraron los campos para agregar clientes.");
+                return;
+            }
+
+            const nombre = campoNombre.value.trim();
+            const celular = campoCelular.value.trim();
+            const direccion = campoDireccion.value.trim();
+
+            if (!validarCampos(nombre, celular, direccion)) return;
+
+            if (celularDuplicado(celular)) {
+                alert("Ya existe un cliente registrado con ese número celular.");
+                return;
+            }
+
+            const nuevoCliente = {
+                id: obtenerSiguienteId(),
+                name_ctl: nombre,
+                phone: celular.replace(/\D/g, ""),
+                address_ctl: direccion,
+                status_ctl: "AC"
+            };
+
+            CLIENTS.push(nuevoCliente);
+
+            // Limpiar búsqueda para que el nuevo cliente sea visible.
+            if (buscarCliente) {
+                buscarCliente.value = "";
+            }
+
+            mostrarClientes();
+
+            formularioAgregar.reset();
+
+            if (modalAgregar) {
+                modalAgregar.hide();
+            }
+
+            alert("El cliente se agregó correctamente.");
+        });
+    }
+
+    // =====================================================
+    // 7. OBTENER AÑOS REGISTRADOS EN LOS PEDIDOS
+    // =====================================================
+
+    function obtenerAnioPedido(fecha) {
+        if (!fecha) return null;
+
+        const coincidencia = String(fecha).match(/^(\d{4})-(\d{1,2})/);
+
+        return coincidencia ? Number(coincidencia[1]) : null;
+    }
+
+    function obtenerMesPedido(fecha) {
+        if (!fecha) return null;
+
+        const coincidencia = String(fecha).match(/^\d{4}-(\d{1,2})/);
+
+        if (!coincidencia) return null;
+
+        const mes = Number(coincidencia[1]) - 1;
+
+        return mes >= 0 && mes <= 11 ? mes : null;
+    }
+
+    function cargarAnios() {
+
+        if (!selectorAnio) return;
+
+        if (typeof T_ORDERS === "undefined") {
+            console.error("No se encontró T_ORDERS.");
             return;
         }
 
-        const cliente = CLIENTS.find(item => Number(item.id) === id);
+        const anios = [...new Set(
+            T_ORDERS
+                .map(pedido => obtenerAnioPedido(pedido.date_ord))
+                .filter(anio => anio !== null)
+        )].sort((a, b) => b - a);
 
-        if (!cliente) {
-            alert("No se encontró el cliente.");
+        selectorAnio.innerHTML = "";
+
+        if (anios.length === 0) {
+            const opcion = document.createElement("option");
+            opcion.value = "";
+            opcion.textContent = "No hay años registrados";
+
+            selectorAnio.appendChild(opcion);
+            mostrarEstadisticas();
             return;
         }
 
-        // Modificar el objeto original de datos ficticios.
-        cliente.name_ctl = nombre;
-        cliente.phone = celular;
-        cliente.address_ctl = direccion;
-        cliente.status_ctl = estado;
+        anios.forEach(anio => {
+            const opcion = document.createElement("option");
 
-        // Actualizar la tabla respetando el texto buscado.
-        const texto = buscarCliente.value.trim().toLowerCase();
+            opcion.value = anio;
+            opcion.textContent = anio;
 
-        const clientesFiltrados = CLIENTS.filter(item =>
-            String(item.name_ctl || "").toLowerCase().includes(texto)
-        );
+            selectorAnio.appendChild(opcion);
+        });
 
-        mostrarClientes(clientesFiltrados);
-
-        modalCliente.hide();
-    });
-
-    // Evitar que los datos de texto se interpreten como HTML.
-    function escaparHTML(texto) {
-        return String(texto).replace(/[&<>"']/g, caracter => ({
-            "&": "&amp;",
-            "<": "&lt;",
-            ">": "&gt;",
-            '"': "&quot;",
-            "'": "&#39;"
-        })[caracter]);
-    }
-});
-
-
-/* estadisticas de clientes */
-document.addEventListener("DOMContentLoaded", function () {
-
-    // =========================================
-    // 1. ELEMENTOS DEL HTML
-    // =========================================
-
-    const selectorAnio = document.getElementById("anioEstClientes");
-    const encabezado = document.getElementById("encabezadoEstClientes");
-    const cuerpoTabla = document.getElementById("tablaEstClientes");
-    const contenedorGrafico = document.getElementById("estClientes");
-
-    const meses = [
-        "Enero", "Febrero", "Marzo", "Abril",
-        "Mayo", "Junio", "Julio", "Agosto",
-        "Septiembre", "Octubre", "Noviembre", "Diciembre"
-    ];
-
-    // =========================================
-    // 2. VERIFICAR DATOS Y ELEMENTOS
-    // =========================================
-
-    if (
-        typeof T_ORDERS === "undefined" ||
-        typeof DETAILS === "undefined" ||
-        typeof CLIENTS === "undefined"
-    ) {
-        console.error(
-            "No se encontraron los datos de pedidos, detalles o clientes."
-        );
-        return;
+        selectorAnio.value = anios[0];
+        mostrarEstadisticas();
     }
 
-    if (
-        !selectorAnio ||
-        !encabezado ||
-        !cuerpoTabla ||
-        !contenedorGrafico
-    ) {
-        console.error(
-            "No se encontraron los elementos HTML de estadísticas."
-        );
-        return;
-    }
-
-    // =========================================
-    // 3. OBTENER LOS AÑOS DE LOS PEDIDOS
-    // =========================================
-
-    const anios = [...new Set(
-        T_ORDERS
-            .map(pedido => {
-                if (!pedido.date_ord) return null;
-
-                const coincidencia = String(pedido.date_ord)
-                    .match(/^(\d{4})/);
-
-                return coincidencia
-                    ? Number(coincidencia[1])
-                    : null;
-            })
-            .filter(anio => anio !== null)
-    )].sort((a, b) => b - a);
-
-    selectorAnio.innerHTML = "";
-
-    if (anios.length === 0) {
-        selectorAnio.innerHTML =
-            '<option value="">No hay años registrados</option>';
-
-        encabezado.innerHTML = "";
-        cuerpoTabla.innerHTML = "";
-
-        const fila = document.createElement("tr");
-        const celda = document.createElement("td");
-
-        celda.textContent = "No hay pedidos registrados.";
-        fila.appendChild(celda);
-        cuerpoTabla.appendChild(fila);
-
-        contenedorGrafico.textContent =
-            "No hay datos disponibles.";
-
-        return;
-    }
-
-    // Crear las opciones del selector automáticamente
-    anios.forEach(anio => {
-        const opcion = document.createElement("option");
-
-        opcion.value = anio;
-        opcion.textContent = anio;
-
-        selectorAnio.appendChild(opcion);
-    });
-
-    let grafico = null;
-
-    // =========================================
-    // 4. CALCULAR COMPRAS POR CLIENTE Y MES
-    // =========================================
+    // =====================================================
+    // 8. CALCULAR REFERENCIAS COMPRADAS POR CLIENTE Y MES
+    // =====================================================
 
     function obtenerEstadisticas(anioSeleccionado) {
 
         const estadisticas = {};
 
-        // Inicializar los doce meses de cada cliente
         CLIENTS.forEach(cliente => {
             estadisticas[cliente.id] = Array(12).fill(0);
         });
 
+        if (
+            typeof T_ORDERS === "undefined" ||
+            typeof DETAILS === "undefined"
+        ) {
+            console.error("No se encontraron T_ORDERS o DETAILS.");
+            return estadisticas;
+        }
+
         T_ORDERS.forEach(pedido => {
 
-            if (!pedido.date_ord) return;
+            const anio = obtenerAnioPedido(pedido.date_ord);
+            const mes = obtenerMesPedido(pedido.date_ord);
 
-            const coincidencia = String(pedido.date_ord)
-                .match(/^(\d{4})-(\d{1,2})/);
+            if (
+                anio !== Number(anioSeleccionado) ||
+                mes === null
+            ) {
+                return;
+            }
 
-            if (!coincidencia) return;
+            const clienteId = pedido.id_cliente;
 
-            const anioPedido = Number(coincidencia[1]);
-            const mesPedido = Number(coincidencia[2]) - 1;
+            if (!Object.prototype.hasOwnProperty.call(
+                estadisticas,
+                clienteId
+            )) {
+                return;
+            }
 
-            // Filtrar por el año seleccionado
-            if (anioPedido !== Number(anioSeleccionado)) return;
-
-            if (mesPedido < 0 || mesPedido > 11) return;
-
-            // Buscar detalles correspondientes al pedido
             DETAILS.forEach(detalle => {
 
-                if (
-                    String(detalle.id_order) !== String(pedido.id)
-                ) {
+                if (String(detalle.id_order) !== String(pedido.id)) {
                     return;
                 }
 
-                const clienteId = pedido.id_cliente;
                 const cantidad = Number(detalle.lot) || 0;
 
-                // Acumular unidades compradas por cliente y mes
-                if (
-                    Object.prototype.hasOwnProperty.call(
-                        estadisticas,
-                        clienteId
-                    )
-                ) {
-                    estadisticas[clienteId][mesPedido] += cantidad;
+                if (cantidad > 0) {
+                    estadisticas[clienteId][mes] += cantidad;
                 }
             });
         });
@@ -332,28 +446,45 @@ document.addEventListener("DOMContentLoaded", function () {
         return estadisticas;
     }
 
-    // =========================================
-    // 5. MOSTRAR TABLA Y GRÁFICA
-    // =========================================
+    // =====================================================
+    // 9. MOSTRAR TABLA Y GRÁFICA DE ESTADÍSTICAS
+    // =====================================================
 
     function mostrarEstadisticas() {
 
+        if (
+            !selectorAnio ||
+            !encabezadoEstadisticas ||
+            !tablaEstadisticas ||
+            !contenedorGrafico
+        ) {
+            return;
+        }
+
         const anio = selectorAnio.value;
 
-        if (!anio) return;
+        encabezadoEstadisticas.innerHTML = "";
+        tablaEstadisticas.innerHTML = "";
+        contenedorGrafico.innerHTML = "";
+
+        if (graficoClientes) {
+            graficoClientes.destroy();
+            graficoClientes = null;
+        }
+
+        if (!anio) {
+            contenedorGrafico.textContent =
+                "No hay pedidos registrados para consultar estadísticas.";
+            return;
+        }
 
         const estadisticas = obtenerEstadisticas(anio);
 
-        // -----------------------------------------
-        // A. FILTRAR MESES CON COMPRAS
-        // -----------------------------------------
-
-        // Un mes se incluye si al menos un cliente
-        // tiene una cantidad comprada mayor que cero.
+        // Meses que tienen al menos una referencia comprada.
         const mesesConDatos = meses
             .map((nombre, indice) => ({
-                nombre: nombre,
-                indice: indice
+                nombre,
+                indice
             }))
             .filter(mes =>
                 CLIENTS.some(cliente =>
@@ -361,11 +492,9 @@ document.addEventListener("DOMContentLoaded", function () {
                 )
             );
 
-        // -----------------------------------------
-        // B. GENERAR ENCABEZADOS DE LA TABLA
-        // -----------------------------------------
-
-        encabezado.innerHTML = "";
+        // ---------------------------------------------
+        // ENCABEZADO
+        // ---------------------------------------------
 
         const filaEncabezado = document.createElement("tr");
 
@@ -374,20 +503,16 @@ document.addEventListener("DOMContentLoaded", function () {
         filaEncabezado.appendChild(thMes);
 
         CLIENTS.forEach(cliente => {
-
             const th = document.createElement("th");
             th.textContent = cliente.name_ctl;
-
             filaEncabezado.appendChild(th);
         });
 
-        encabezado.appendChild(filaEncabezado);
+        encabezadoEstadisticas.appendChild(filaEncabezado);
 
-        // -----------------------------------------
-        // C. GENERAR FILAS DE LA TABLA
-        // -----------------------------------------
-
-        cuerpoTabla.innerHTML = "";
+        // ---------------------------------------------
+        // CUERPO DE LA TABLA
+        // ---------------------------------------------
 
         if (mesesConDatos.length === 0) {
 
@@ -395,69 +520,11 @@ document.addEventListener("DOMContentLoaded", function () {
             const celda = document.createElement("td");
 
             celda.colSpan = CLIENTS.length + 1;
-            celda.textContent =
-                `No hay compras registradas en ${anio}.`;
+            celda.className = "text-center textSecondary";
+            celda.textContent = `No hay referencias compradas registradas en ${anio}.`;
 
             fila.appendChild(celda);
-            cuerpoTabla.appendChild(fila);
-
-        } else {
-
-            mesesConDatos.forEach(mes => {
-
-                const fila = document.createElement("tr");
-
-                // Columna del mes
-                const celdaMes = document.createElement("td");
-                celdaMes.textContent = mes.nombre;
-                fila.appendChild(celdaMes);
-
-                // Columna de cada cliente
-                CLIENTS.forEach(cliente => {
-
-                    const celda = document.createElement("td");
-
-                    const cantidad =
-                        estadisticas[cliente.id][mes.indice];
-
-                    const texto = document.createElement("h6");
-                    texto.className = "textSecondary fw-semibold";
-                    texto.textContent = cantidad;
-
-                    celda.appendChild(texto);
-                    fila.appendChild(celda);
-                });
-
-                cuerpoTabla.appendChild(fila);
-            });
-        }
-
-        // -----------------------------------------
-        // D. PREPARAR DATOS DE LA GRÁFICA
-        // -----------------------------------------
-
-        const categoriasGrafico = mesesConDatos.map(
-            mes => mes.nombre
-        );
-
-        const series = CLIENTS.map(cliente => ({
-            name: cliente.name_ctl,
-
-            data: mesesConDatos.map(
-                mes => estadisticas[cliente.id][mes.indice]
-            )
-        }));
-
-        // Eliminar el gráfico anterior al cambiar el año
-        if (grafico) {
-            grafico.destroy();
-            grafico = null;
-        }
-
-        contenedorGrafico.innerHTML = "";
-
-        // Si no hay compras, mostrar mensaje y no crear gráfico
-        if (mesesConDatos.length === 0) {
+            tablaEstadisticas.appendChild(fila);
 
             contenedorGrafico.textContent =
                 `No hay referencias compradas registradas en ${anio}.`;
@@ -465,9 +532,47 @@ document.addEventListener("DOMContentLoaded", function () {
             return;
         }
 
-        // -----------------------------------------
-        // E. CONFIGURAR APEXCHARTS
-        // -----------------------------------------
+        mesesConDatos.forEach(mes => {
+
+            const fila = document.createElement("tr");
+
+            const celdaMes = document.createElement("td");
+            celdaMes.textContent = mes.nombre;
+            fila.appendChild(celdaMes);
+
+            CLIENTS.forEach(cliente => {
+
+                const celda = document.createElement("td");
+                const texto = document.createElement("h6");
+
+                texto.className = "textSecondary fw-semibold";
+                texto.textContent =
+                    estadisticas[cliente.id][mes.indice];
+
+                celda.appendChild(texto);
+                fila.appendChild(celda);
+            });
+
+            tablaEstadisticas.appendChild(fila);
+        });
+
+        // ---------------------------------------------
+        // GRÁFICA
+        // ---------------------------------------------
+
+        if (typeof ApexCharts === "undefined") {
+            contenedorGrafico.textContent =
+                "No se pudo cargar ApexCharts para mostrar la gráfica.";
+            console.error("ApexCharts no está disponible.");
+            return;
+        }
+
+        const series = CLIENTS.map(cliente => ({
+            name: cliente.name_ctl,
+            data: mesesConDatos.map(mes =>
+                estadisticas[cliente.id][mes.indice]
+            )
+        }));
 
         const opciones = {
 
@@ -511,20 +616,10 @@ document.addEventListener("DOMContentLoaded", function () {
             },
 
             xaxis: {
-                categories: categoriasGrafico,
+                categories: mesesConDatos.map(mes => mes.nombre),
                 title: {
                     text: "Cantidad de referencias compradas"
                 }
-            },
-
-            yaxis: {
-                title: {
-                    text: undefined
-                }
-            },
-
-            fill: {
-                opacity: 1
             },
 
             legend: {
@@ -532,113 +627,30 @@ document.addEventListener("DOMContentLoaded", function () {
                 horizontalAlign: "left"
             },
 
+            fill: {
+                opacity: 1
+            },
+
             noData: {
                 text: "No hay datos disponibles"
             }
         };
 
-        grafico = new ApexCharts(
+        graficoClientes = new ApexCharts(
             contenedorGrafico,
             opciones
         );
 
-        grafico.render();
+        graficoClientes.render();
     }
 
-    // =========================================
-    // 6. EVENTOS
-    // =========================================
+    // =====================================================
+    // 10. EVENTO DEL SELECTOR DE AÑO
+    // =====================================================
 
-    // Actualizar tabla y gráfica al cambiar de año
-    selectorAnio.addEventListener(
-        "change",
-        mostrarEstadisticas
-    );
-
-    // Mostrar el año más reciente inicialmente
-    mostrarEstadisticas();
-
-});
-
-
-/* Agregar clientes */
-document.addEventListener("DOMContentLoaded", function () {
-
-    const formulario = document.getElementById("formAddCliente");
-    const modalElemento = document.getElementById("modalAddCliente");
-
-    const campoNombre = document.getElementById("nombreNuevoCliente");
-    const campoCelular = document.getElementById("celularNuevoCliente");
-    const campoDireccion = document.getElementById("direccionNuevoCliente");
-
-    const botonGuardar = document.getElementById("btnGuardarCliente");
-
-    if (
-        !formulario ||
-        !modalElemento ||
-        !campoNombre ||
-        !campoCelular ||
-        !campoDireccion ||
-        !botonGuardar
-    ) {
-        console.error("No se encontraron los elementos del formulario de clientes.");
-        return;
+    if (selectorAnio) {
+        selectorAnio.addEventListener("change", mostrarEstadisticas);
+        cargarAnios();
     }
-
-    formulario.addEventListener("submit", function (evento) {
-        evento.preventDefault();
-
-        if (typeof CLIENTS === "undefined") {
-            console.error("No se encontró el arreglo CLIENTS.");
-            alert("No se pudieron cargar los datos de clientes.");
-            return;
-        }
-
-        const nombre = campoNombre.value.trim();
-        const celular = campoCelular.value.trim();
-        const direccion = campoDireccion.value.trim();
-
-        // Validar los campos
-        if (!nombre || !celular || !direccion) {
-            alert("Completa todos los campos antes de guardar.");
-            return;
-        }
-
-        // Generar un ID nuevo
-        const nuevoId = CLIENTS.length > 0
-            ? Math.max(...CLIENTS.map(cliente => Number(cliente.id) || 0)) + 1
-            : 1;
-
-        // Crear el objeto del cliente
-        const nuevoCliente = {
-            id: nuevoId,
-            name_ctl: nombre,
-            phone: celular,
-            address_ctl: direccion,
-            status_ctl: "AC"
-        };
-
-        // Agregarlo a los datos ficticios
-        CLIENTS.push(nuevoCliente);
-
-        console.log("Cliente agregado:", nuevoCliente);
-
-        // Actualizar la tabla si está disponible la función
-        if (typeof mostrarClientes === "function") {
-            mostrarClientes(CLIENTS);
-        }
-
-        // Limpiar formulario
-        formulario.reset();
-
-        // Cerrar modal
-        const modal = bootstrap.Modal.getInstance(modalElemento);
-
-        if (modal) {
-            modal.hide();
-        }
-
-        alert("Cliente agregado correctamente.");
-    });
 
 });

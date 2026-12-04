@@ -1,13 +1,105 @@
-/*tabla de inventario inicial*/
 
+/* ==========================================================
+   INVENTARIO - Consultar, movimientos e inventario mensual
+   PRODUCTS.price representa el costo de compra unitario.
+   ========================================================== */
 
 document.addEventListener("DOMContentLoaded", () => {
+    const requeridos = [
+        "tablaInventario", "formNuevoProducto", "unidadMedidad",
+        "tablaMovimientos", "filtroFecha", "filtroProducto",
+        "btnBorrarFiltros", "formNuevoMovimiento", "productoMovimiento",
+        "fechaMovimiento", "cantidadMovimiento", "existenciaProducto",
+        "mesInventario", "tablaInventarioMensual",
+        "totalInventarioMensual", "btnDescargarInventario"
+    ];
 
-    const tablaInventario = document.getElementById("tablaInventario");
+    const faltantes = requeridos.filter(id => !document.getElementById(id));
 
-    let inventario = [];
+    if (faltantes.length) {
+        console.error("Inventario: faltan elementos HTML:", faltantes);
+        return;
+    }
+
+    if (
+        typeof PRODUCTS === "undefined" ||
+        typeof INVENTORYS === "undefined" ||
+        typeof UNIT_TYPES === "undefined"
+    ) {
+        console.error(
+            "Inventario: no se encontraron PRODUCTS, INVENTORYS o UNIT_TYPES en datosFicticios.js."
+        );
+        return;
+    }
+
+    const $ = id => document.getElementById(id);
+
+    const tablaInventario = $("tablaInventario");
+    const formularioProducto = $("formNuevoProducto");
+    const selectUnidad = $("unidadMedidad");
+    const tablaMovimientos = $("tablaMovimientos");
+    const filtroFecha = $("filtroFecha");
+    const filtroProducto = $("filtroProducto");
+    const formularioMovimiento = $("formNuevoMovimiento");
+    const selectProducto = $("productoMovimiento");
+    const inputFecha = $("fechaMovimiento");
+    const inputCantidad = $("cantidadMovimiento");
+    const existenciaProducto = $("existenciaProducto");
+    const selectMes = $("mesInventario");
+    const tablaMensual = $("tablaInventarioMensual");
+    const totalMensual = $("totalInventarioMensual");
+    const btnDescargar = $("btnDescargarInventario");
+
+    let inventarioVista = [];
     let columnaOrden = "";
     let ordenAscendente = true;
+    let inventarioMensualActual = [];
+    let totalInventarioActual = 0;
+
+    const numero = valor =>
+        Number.isFinite(Number(valor)) ? Number(valor) : 0;
+
+    const fechaLocal = () => {
+        const hoy = new Date();
+        return new Date(
+            hoy.getTime() - hoy.getTimezoneOffset() * 60000
+        ).toISOString().slice(0, 10);
+    };
+
+    const formatoCOP = valor =>
+        new Intl.NumberFormat("es-CO", {
+            style: "currency",
+            currency: "COP",
+            maximumFractionDigits: 0
+        }).format(numero(valor));
+
+    const escapar = valor =>
+        String(valor ?? "").replace(/[&<>"']/g, caracter => ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#39;"
+        })[caracter]);
+
+    const compararMovimientos = (a, b) =>
+        b.date_inv.localeCompare(a.date_inv) ||
+        numero(b.id_inventory) - numero(a.id_inventory);
+
+    function obtenerMovimientosProducto(idProducto) {
+        return INVENTORYS
+            .filter(m => Number(m.id_prod) === Number(idProducto))
+            .sort(compararMovimientos);
+    }
+
+    function obtenerUltimoMovimiento(idProducto) {
+        return obtenerMovimientosProducto(idProducto)[0] || null;
+    }
+
+    function obtenerExistencia(idProducto) {
+        const ultimo = obtenerUltimoMovimiento(idProducto);
+        return ultimo ? numero(ultimo.lot_total) : 0;
+    }
 
     function obtenerNivel(existencia, minimo) {
         if (existencia <= minimo) return "Bajo";
@@ -15,99 +107,99 @@ document.addEventListener("DOMContentLoaded", () => {
         return "Alto";
     }
 
-    function mostrarInventario() {
+    /* ---------- Consultar inventario ---------- */
 
+    function cargarInventario() {
+        inventarioVista = PRODUCTS.map(producto => {
+            const movimientos = obtenerMovimientosProducto(
+                producto.id_prod
+            );
+
+            if (!movimientos.length) return null;
+
+            const ultimaEntrada = movimientos.find(
+                m => numero(m.input_inv) > 0
+            );
+
+            const unidad = UNIT_TYPES.find(
+                u => Number(u.id_unit) === Number(producto.id_unit_type)
+            );
+
+            const existencia = numero(movimientos[0].lot_total);
+
+            return {
+                id: producto.id_prod,
+                producto: producto.name_prod,
+                unidad: unidad ? unidad.name_unit : "Sin unidad",
+                entrada: ultimaEntrada
+                    ? numero(ultimaEntrada.input_inv)
+                    : 0,
+                existencia,
+                nivel: obtenerNivel(
+                    existencia,
+                    numero(producto.min_stock)
+                )
+            };
+        }).filter(Boolean);
+
+        mostrarInventario();
+    }
+
+    function mostrarInventario() {
         tablaInventario.innerHTML = "";
 
-        inventario.forEach(item => {
+        if (!inventarioVista.length) {
+            tablaInventario.innerHTML = `
+                <tr>
+                    <td colspan="5"
+                        class="text-center textSecondary fw-semibold">
+                        No hay productos registrados.
+                    </td>
+                </tr>`;
+            return;
+        }
+
+        inventarioVista.forEach(item => {
+            const color = item.nivel === "Bajo"
+                ? "text-danger"
+                : item.nivel === "Medio"
+                    ? "text-warning"
+                    : "text-success";
 
             const fila = document.createElement("tr");
-
-            let colorNivel = "";
-
-            if (item.nivel === "Bajo") {
-                colorNivel = "text-danger";
-            } else if (item.nivel === "Medio") {
-                colorNivel = "text-warning";
-            } else {
-                colorNivel = "text-success";
-            }
 
             fila.innerHTML = `
                 <td>
                     <h6 class="textSecondary fw-semibold">
-                        ${item.producto}
+                        ${escapar(item.producto)}
                     </h6>
                 </td>
-
                 <td>
                     <h6 class="textSecondary fw-semibold">
-                        ${item.unidad}
+                        ${escapar(item.unidad)}
                     </h6>
                 </td>
-
                 <td>
                     <h6 class="textSecondary fw-semibold">
-                        ${item.entrada}
+                        ${item.entrada || "---"}
                     </h6>
                 </td>
-
                 <td>
                     <h6 class="textSecondary fw-semibold">
                         ${item.existencia}
                     </h6>
                 </td>
-
                 <td>
-                    <h6 class="${colorNivel} fw-semibold">
+                    <h6 class="${color} fw-semibold">
                         ${item.nivel}
                     </h6>
-                </td>
-            `;
+                </td>`;
 
             tablaInventario.appendChild(fila);
         });
     }
 
-    // Preparar los datos del inventario
-    function cargarInventario() {
-        inventario = [];
-        window.actualizarTablaInventario = cargarInventario;
-        PRODUCTS.forEach(producto => {
-
-            const movimientos = INVENTORYS
-                .filter(inv => inv.id_prod === producto.id_prod)
-                .sort((a, b) =>
-                    new Date(b.date_inv) - new Date(a.date_inv)
-                );
-
-            if (movimientos.length === 0) return;
-
-            const ultimoMovimiento = movimientos[0];
-
-            const unidad = UNIT_TYPES.find(
-                u => u.id_unit === producto.id_unit_type
-            );
-
-            const existencia = ultimoMovimiento.lot_total;
-            const minimo = producto.min_stock;
-
-            inventario.push({
-                producto: producto.name_prod,
-                unidad: unidad ? unidad.name_unit : "Sin unidad",
-                entrada: ultimoMovimiento.input_inv,
-                existencia: existencia,
-                nivel: obtenerNivel(existencia, minimo)
-            });
-
-        });
-
-        mostrarInventario();
-    }
-
-    // Ordenar al hacer clic en un encabezado
-    window.ordenarInventario = function (columna) {
-
+    window.ordenarInventario = columna => {
         if (columnaOrden === columna) {
             ordenAscendente = !ordenAscendente;
         } else {
@@ -115,772 +207,622 @@ document.addEventListener("DOMContentLoaded", () => {
             ordenAscendente = true;
         }
 
-        const ordenNivel = {
-            "Bajo": 1,
-            "Medio": 2,
-            "Alto": 3
+        const niveles = {
+            Bajo: 1,
+            Medio: 2,
+            Alto: 3
         };
 
-        inventario.sort((a, b) => {
-
-            let valorA = a[columna];
-            let valorB = b[columna];
+        inventarioVista.sort((a, b) => {
+            let va = a[columna];
+            let vb = b[columna];
 
             if (columna === "nivel") {
-                valorA = ordenNivel[valorA];
-                valorB = ordenNivel[valorB];
+                va = niveles[va];
+                vb = niveles[vb];
             }
 
-            if (typeof valorA === "string") {
+            if (typeof va === "string") {
                 return ordenAscendente
-                    ? valorA.localeCompare(valorB, "es")
-                    : valorB.localeCompare(valorA, "es");
+                    ? va.localeCompare(vb, "es")
+                    : vb.localeCompare(va, "es");
             }
 
-            return ordenAscendente
-                ? valorA - valorB
-                : valorB - valorA;
+            return ordenAscendente ? va - vb : vb - va;
         });
 
         mostrarInventario();
     };
 
-    cargarInventario();
+    window.actualizarTablaInventario = cargarInventario;
 
-});
+    /* ---------- Crear producto ---------- */
 
-
-/*añadir un producto*/
-
-document.addEventListener("DOMContentLoaded", () => {
-
-    const formulario = document.getElementById("formNuevoProducto");
-    const selectUnidad = document.getElementById("unidadMedidad");
-
-    // Cargar unidades de medida
     function cargarUnidades() {
-
-        selectUnidad.innerHTML = `
-            <option value="">Seleccionar unidad</option>
-        `;
+        selectUnidad.innerHTML =
+            '<option value="">Seleccionar unidad</option>';
 
         UNIT_TYPES.forEach(unidad => {
-
             const opcion = document.createElement("option");
-
             opcion.value = unidad.id_unit;
             opcion.textContent = unidad.name_unit;
-
             selectUnidad.appendChild(opcion);
-
         });
     }
 
-    // Registrar producto
-    formulario.addEventListener("submit", (event) => {
-
+    formularioProducto.addEventListener("submit", event => {
         event.preventDefault();
 
-        const nombre = document.getElementById("nombreProducto").value.trim();
+        const nombre = $("nombreProducto").value.trim();
         const unidad = Number(selectUnidad.value);
-        const precio = Number(document.getElementById("precioProducto").value);
-        const existencia = Number(document.getElementById("existenciaInicial").value);
-        const stockMinimo = Number(document.getElementById("stockMinimo").value);
+        const costo = Number($("precioProducto").value);
+        const existencia = Number($("existenciaInicial").value);
+        const minimo = Number($("stockMinimo").value);
 
-        // Validar datos
         if (
-            nombre === "" ||
+            !nombre ||
             !Number.isInteger(unidad) ||
-            !UNIT_TYPES.some(u => u.id_unit === unidad) ||
-            !Number.isFinite(precio) || precio < 0 ||
-            !Number.isFinite(existencia) || existencia < 0 ||
-            !Number.isFinite(stockMinimo) || stockMinimo < 0
+            !UNIT_TYPES.some(u => Number(u.id_unit) === unidad) ||
+            !Number.isFinite(costo) ||
+            costo < 0 ||
+            !Number.isFinite(existencia) ||
+            existencia < 0 ||
+            !Number.isFinite(minimo) ||
+            minimo < 0
         ) {
             alert("Por favor, verifica los datos ingresados.");
             return;
         }
 
-        // Validar nombre duplicado
-        const productoExiste = PRODUCTS.some(
-            producto =>
-                producto.name_prod.toLowerCase() === nombre.toLowerCase()
-        );
-
-        if (productoExiste) {
+        if (
+            PRODUCTS.some(
+                p => String(p.name_prod).trim().toLowerCase() ===
+                    nombre.toLowerCase()
+            )
+        ) {
             alert("Este producto ya está registrado.");
             return;
         }
 
-        // Generar identificadores
         const idProducto = PRODUCTS.length
-            ? Math.max(...PRODUCTS.map(p => p.id_prod)) + 1
+            ? Math.max(...PRODUCTS.map(p => numero(p.id_prod))) + 1
             : 1;
 
-        const idInventario = INVENTORYS.length
-            ? Math.max(...INVENTORYS.map(i => i.id_inventory)) + 1
+        const idMovimiento = INVENTORYS.length
+            ? Math.max(...INVENTORYS.map(m => numero(m.id_inventory))) + 1
             : 1;
 
-        // Fecha actual
-        const fecha = new Date().toISOString().split("T")[0];
-
-        // Objeto del producto
-        const nuevoProducto = {
+        PRODUCTS.push({
             id_prod: idProducto,
             name_prod: nombre,
-            price: precio,
+            price: costo,
             id_unit_type: unidad,
-            min_stock: stockMinimo
-        };
+            min_stock: minimo
+        });
 
-        // Objeto del inventario inicial
-        const nuevoInventario = {
-            id_inventory: idInventario,
+        INVENTORYS.push({
+            id_inventory: idMovimiento,
             id_prod: idProducto,
-            date_inv: fecha,
+            date_inv: fechaLocal(),
             input_inv: existencia,
             output_inv: 0,
             lot_total: existencia
-        };
-
-        // Guardar en los datos ficticios
-        PRODUCTS.push(nuevoProducto);
-        INVENTORYS.push(nuevoInventario);
-
-        // Actualizar tabla
-        if (typeof window.actualizarTablaInventario === "function") {
-            window.actualizarTablaInventario();
-        }
-
-        // Limpiar formulario
-        formulario.reset();
-
-        // Cerrar modal
-        const modalElemento = document.getElementById("modalAddRef");
-        const modal = bootstrap.Modal.getInstance(modalElemento);
-
-        if (modal) {
-            modal.hide();
-        }
-
-        alert("Producto registrado correctamente.");
-
-    });
-
-    cargarUnidades();
-
-});
-
-
-/* tabla de movimientos 2tab panel */
-
-
-
-document.addEventListener("DOMContentLoaded", () => {
-
-    const tablaMovimientos = document.getElementById("tablaMovimientos");
-
-    const filtroFecha = document.getElementById("filtroFecha");
-    const filtroProducto = document.getElementById("filtroProducto");
-    const btnBorrarFiltros = document.getElementById("btnBorrarFiltros");
-
-    // Mostrar movimientos en la tabla
-    function mostrarMovimientos(listaMovimientos = INVENTORYS) {
-
-        tablaMovimientos.innerHTML = "";
-
-        // Ordenar del más reciente al más antiguo
-        const movimientosOrdenados = [...listaMovimientos].sort((a, b) => {
-
-            const fechaA = new Date(a.date_inv);
-            const fechaB = new Date(b.date_inv);
-
-            if (fechaA.getTime() === fechaB.getTime()) {
-                return b.id_inventory - a.id_inventory;
-            }
-
-            return fechaB - fechaA;
         });
 
-        movimientosOrdenados.forEach(movimiento => {
+        cargarUnidades();
+        cargarProductos();
+        actualizarTodo();
 
+        formularioProducto.reset();
+        cerrarModal("modalAddRef");
+
+        alert("Producto registrado correctamente.");
+    });
+
+    /* ---------- Tabla de movimientos y filtros ---------- */
+
+    function mostrarMovimientos(lista = INVENTORYS) {
+        tablaMovimientos.innerHTML = "";
+
+        [...lista].sort(compararMovimientos).forEach(movimiento => {
             const producto = PRODUCTS.find(
-                p => p.id_prod === movimiento.id_prod
+                p => Number(p.id_prod) === Number(movimiento.id_prod)
             );
 
             if (!producto) return;
-
-            const fecha = movimiento.date_inv.split("-").reverse().join("-");
-
-            const entrada = movimiento.input_inv;
-            const salida = movimiento.output_inv;
-            const saldo = movimiento.lot_total;
 
             const fila = document.createElement("tr");
 
             fila.innerHTML = `
                 <td>
-                    <h6 class="textSecondary fw-semibold">${fecha}</h6>
+                    <h6 class="textSecondary fw-semibold">
+                        ${escapar(
+                            movimiento.date_inv.split("-").reverse().join("/")
+                        )}
+                    </h6>
                 </td>
-
                 <td>
-                    <h6 class="textSecondary fw-semibold">${producto.name_prod}</h6>
+                    <h6 class="textSecondary fw-semibold">
+                        ${escapar(producto.name_prod)}
+                    </h6>
                 </td>
-
                 <td>
                     <h6 class="text-success fw-semibold">
-                        ${entrada > 0 ? entrada : "---"}
+                        ${numero(movimiento.input_inv) > 0
+                            ? numero(movimiento.input_inv)
+                            : "---"}
                     </h6>
                 </td>
-
                 <td>
                     <h6 class="text-danger fw-semibold">
-                        ${salida > 0 ? salida : "---"}
+                        ${numero(movimiento.output_inv) > 0
+                            ? numero(movimiento.output_inv)
+                            : "---"}
                     </h6>
                 </td>
-
                 <td>
-                    <h6 class="textSecondary fw-semibold">${saldo}</h6>
-                </td>
-            `;
+                    <h6 class="textSecondary fw-semibold">
+                        ${numero(movimiento.lot_total)}
+                    </h6>
+                </td>`;
 
             tablaMovimientos.appendChild(fila);
-
         });
 
-        // Mensaje cuando no existen resultados
-        if (tablaMovimientos.children.length === 0) {
-
+        if (!tablaMovimientos.children.length) {
             tablaMovimientos.innerHTML = `
                 <tr>
-                    <td colspan="5" class="text-center textSecondary fw-semibold">
+                    <td colspan="5"
+                        class="text-center textSecondary fw-semibold">
                         No se encontraron movimientos.
                     </td>
-                </tr>
-            `;
+                </tr>`;
         }
     }
 
-    // Aplicar filtros independientes y combinados
     function filtrarMovimientos() {
+        const fecha = filtroFecha.value;
+        const nombre = filtroProducto.value
+            .trim()
+            .toLocaleLowerCase("es");
 
-        const fechaSeleccionada = filtroFecha.value;
-        const nombreProducto = filtroProducto.value.trim().toLowerCase();
-
-        const movimientosFiltrados = INVENTORYS.filter(movimiento => {
-
+        const filtrados = INVENTORYS.filter(m => {
             const producto = PRODUCTS.find(
-                p => p.id_prod === movimiento.id_prod
+                p => Number(p.id_prod) === Number(m.id_prod)
             );
 
-            if (!producto) return false;
-
-            // Filtro por fecha
-            const coincideFecha = !fechaSeleccionada ||
-                movimiento.date_inv === fechaSeleccionada;
-
-            // Filtro por nombre de producto
-            const coincideProducto = !nombreProducto ||
-                producto.name_prod.toLowerCase().includes(nombreProducto);
-
-            return coincideFecha && coincideProducto;
-
+            return producto &&
+                (!fecha || m.date_inv === fecha) &&
+                (
+                    !nombre ||
+                    producto.name_prod
+                        .toLocaleLowerCase("es")
+                        .includes(nombre)
+                );
         });
 
-        mostrarMovimientos(movimientosFiltrados);
+        mostrarMovimientos(filtrados);
     }
 
-    // Detectar cambios en la fecha
     filtroFecha.addEventListener("change", filtrarMovimientos);
-
-    // Buscar mientras se escribe
     filtroProducto.addEventListener("input", filtrarMovimientos);
 
-    // Borrar ambos filtros
-    btnBorrarFiltros.addEventListener("click", () => {
-
+    $("btnBorrarFiltros").addEventListener("click", () => {
         filtroFecha.value = "";
         filtroProducto.value = "";
-
         mostrarMovimientos();
-
     });
 
-    // Función global para actualizar la tabla desde otros archivos
     window.actualizarTablaMovimientos = filtrarMovimientos;
 
-    // Cargar movimientos al iniciar
-    mostrarMovimientos();
+    /* ---------- Registrar movimiento ---------- */
 
-});
-
-
-/* registro de movimientos */
-
-
-document.addEventListener("DOMContentLoaded", () => {
-
-    const formulario = document.getElementById("formNuevoMovimiento");
-    const selectProducto = document.getElementById("productoMovimiento");
-    const inputFecha = document.getElementById("fechaMovimiento");
-    const inputCantidad = document.getElementById("cantidadMovimiento");
-    const existenciaProducto = document.getElementById("existenciaProducto");
-
-    // Obtener la existencia actual de un producto
-    function obtenerExistencia(idProducto) {
-
-        const movimientos = INVENTORYS
-            .filter(m => m.id_prod === idProducto)
-            .sort((a, b) => {
-                const diferencia = new Date(b.date_inv) - new Date(a.date_inv);
-
-                return diferencia !== 0
-                    ? diferencia
-                    : b.id_inventory - a.id_inventory;
-            });
-
-        return movimientos.length > 0
-            ? Number(movimientos[0].lot_total)
-            : 0;
-    }
-
-    // Cargar productos en el select
     function cargarProductos() {
+        const seleccionado = selectProducto.value;
 
-        selectProducto.innerHTML = `
-            <option value="">Seleccionar producto</option>
-        `;
+        selectProducto.innerHTML =
+            '<option value="">Seleccionar producto</option>';
 
         PRODUCTS.forEach(producto => {
-
             const opcion = document.createElement("option");
-
             opcion.value = producto.id_prod;
             opcion.textContent = producto.name_prod;
-
             selectProducto.appendChild(opcion);
-
         });
+
+        if (
+            PRODUCTS.some(p => String(p.id_prod) === seleccionado)
+        ) {
+            selectProducto.value = seleccionado;
+        }
+
+        mostrarExistencia();
     }
 
-    // Mostrar existencia del producto seleccionado
     function mostrarExistencia() {
-
-        const idProducto = Number(selectProducto.value);
-
-        if (!idProducto) {
+        if (!selectProducto.value) {
             existenciaProducto.textContent = "Existencia actual: ---";
             return;
         }
 
-        const existencia = obtenerExistencia(idProducto);
+        const id = Number(selectProducto.value);
 
         existenciaProducto.textContent =
-            `Existencia actual: ${existencia}`;
+            `Existencia actual: ${obtenerExistencia(id)}`;
     }
 
     selectProducto.addEventListener("change", mostrarExistencia);
+    inputFecha.value = fechaLocal();
 
-    // Establecer fecha actual
-    function establecerFechaActual() {
-
-        const hoy = new Date();
-        const fechaLocal = new Date(
-            hoy.getTime() - hoy.getTimezoneOffset() * 60000
-        ).toISOString().split("T")[0];
-
-        inputFecha.value = fechaLocal;
-    }
-
-    // Registrar movimiento
-    formulario.addEventListener("submit", (event) => {
-
+    formularioMovimiento.addEventListener("submit", event => {
         event.preventDefault();
 
-        const tipo = document.querySelector(
+        const tipoSeleccionado = document.querySelector(
             'input[name="tipoMovimiento"]:checked'
-        ).value;
+        );
+
+        const tipo = tipoSeleccionado
+            ? tipoSeleccionado.value
+            : "";
 
         const idProducto = Number(selectProducto.value);
         const fecha = inputFecha.value;
         const cantidad = Number(inputCantidad.value);
 
         const producto = PRODUCTS.find(
-            p => p.id_prod === idProducto
+            p => Number(p.id_prod) === idProducto
         );
 
-        // Validaciones
-        if (!producto || !fecha || !Number.isFinite(cantidad) || cantidad <= 0) {
+        if (
+            !producto ||
+            !["entrada", "salida"].includes(tipo) ||
+            !fecha ||
+            !Number.isFinite(cantidad) ||
+            cantidad <= 0
+        ) {
             alert("Verifica los datos del movimiento.");
             return;
         }
 
-        // Obtener existencia actual
-        const existenciaActual = obtenerExistencia(idProducto);
+        const ultimo = obtenerUltimoMovimiento(idProducto);
 
-        let entrada = 0;
-        let salida = 0;
-        let nuevoSaldo = existenciaActual;
-
-        if (tipo === "entrada") {
-
-            entrada = cantidad;
-            nuevoSaldo = existenciaActual + cantidad;
-
-        } else {
-
-            salida = cantidad;
-
-            if (cantidad > existenciaActual) {
-                alert(
-                    `No hay suficiente existencia. Disponible: ${existenciaActual}`
-                );
-                return;
-            }
-
-            nuevoSaldo = existenciaActual - cantidad;
+        if (ultimo && fecha < ultimo.date_inv) {
+            alert(
+                `La fecha no puede ser anterior al último movimiento registrado (${ultimo.date_inv.split("-").reverse().join("/")}).`
+            );
+            return;
         }
 
-        // Generar identificador
-        const nuevoId = INVENTORYS.length > 0
-            ? Math.max(...INVENTORYS.map(m => m.id_inventory)) + 1
+        const existencia = obtenerExistencia(idProducto);
+
+        if (tipo === "salida" && cantidad > existencia) {
+            alert(
+                `No hay suficiente existencia. Disponible: ${existencia}`
+            );
+            return;
+        }
+
+        const entrada = tipo === "entrada" ? cantidad : 0;
+        const salida = tipo === "salida" ? cantidad : 0;
+
+        const saldo = tipo === "entrada"
+            ? existencia + cantidad
+            : existencia - cantidad;
+
+        const nuevoId = INVENTORYS.length
+            ? Math.max(...INVENTORYS.map(m => numero(m.id_inventory))) + 1
             : 1;
 
-        // Crear movimiento
-        const nuevoMovimiento = {
+        INVENTORYS.push({
             id_inventory: nuevoId,
             id_prod: idProducto,
             date_inv: fecha,
             input_inv: entrada,
             output_inv: salida,
-            lot_total: nuevoSaldo
-        };
+            lot_total: saldo
+        });
 
-        // Guardar movimiento
-        INVENTORYS.push(nuevoMovimiento);
+        actualizarTodo();
 
-        // Actualizar tabla de movimientos
-        if (typeof window.actualizarTablaMovimientos === "function") {
-            window.actualizarTablaMovimientos();
-        }
+        formularioMovimiento.reset();
+        inputFecha.value = fechaLocal();
 
-        // Actualizar tabla de inventario
-        if (typeof window.actualizarTablaInventario === "function") {
-            window.actualizarTablaInventario();
-        }
-
-        // Limpiar formulario
-        formulario.reset();
-        establecerFechaActual();
         cargarProductos();
-        mostrarExistencia();
-
-        // Cerrar modal
-        const modalElemento = document.getElementById("modalAddReMov");
-        const modal = bootstrap.Modal.getInstance(modalElemento);
-
-        if (modal) {
-            modal.hide();
-        }
+        cerrarModal("modalAddReMov");
 
         alert("Movimiento registrado correctamente.");
-
     });
 
-    cargarProductos();
-    establecerFechaActual();
+    function cerrarModal(id) {
+        const elemento = $(id);
 
-});
+        if (!elemento || !window.bootstrap?.Modal) return;
 
-/*panel inventario mensual */
+        const instancia = bootstrap.Modal.getInstance(elemento);
 
-document.addEventListener("DOMContentLoaded", () => {
-
-    const selectMes = document.getElementById("mesInventario");
-    const tabla = document.getElementById("tablaInventarioMensual");
-    const totalElemento = document.getElementById("totalInventarioMensual");
-    const btnDescargar = document.getElementById("btnDescargarInventario");
-
-    let inventarioMensualActual = [];
-    let totalInventarioActual = 0;
-
-    // Formato de moneda colombiana
-    function formatoCOP(valor) {
-        return new Intl.NumberFormat("es-CO", {
-            style: "currency",
-            currency: "COP",
-            maximumFractionDigits: 0
-        }).format(valor);
+        if (instancia) instancia.hide();
     }
 
-    // Obtener los meses disponibles a partir de los movimientos
-    function cargarMeses() {
+    /* ---------- Inventario mensual ---------- */
 
-        const meses = [...new Set(
-            INVENTORYS.map(movimiento =>
-                movimiento.date_inv.substring(0, 7)
+    function cargarMeses(seleccionarReciente = false) {
+        const mesAnterior = selectMes.value;
+
+        const meses = [
+            ...new Set(
+                INVENTORYS.map(m => String(m.date_inv).slice(0, 7))
             )
-        )].sort().reverse();
+        ].sort().reverse();
 
-        selectMes.innerHTML = `
-            <option value="">Seleccionar mes</option>
-        `;
+        selectMes.innerHTML =
+            '<option value="">Seleccionar mes</option>';
 
         meses.forEach(mes => {
-
-            const [anio, numeroMes] = mes.split("-");
+            const [anio, mesNumero] = mes.split("-");
 
             const fecha = new Date(
                 Number(anio),
-                Number(numeroMes) - 1,
+                Number(mesNumero) - 1,
                 1
             );
 
-            const nombreMes = fecha.toLocaleDateString("es-CO", {
+            const nombre = fecha.toLocaleDateString("es-CO", {
                 month: "long",
                 year: "numeric"
             });
 
             const opcion = document.createElement("option");
-
             opcion.value = mes;
             opcion.textContent =
-                nombreMes.charAt(0).toUpperCase() + nombreMes.slice(1);
+                nombre.charAt(0).toUpperCase() + nombre.slice(1);
 
             selectMes.appendChild(opcion);
-
         });
 
-        // Seleccionar automáticamente el mes más reciente
-        if (meses.length > 0) {
+        if (mesAnterior && meses.includes(mesAnterior)) {
+            selectMes.value = mesAnterior;
+        } else if (seleccionarReciente && meses.length) {
             selectMes.value = meses[0];
-            mostrarInventarioMensual();
         }
+
+        mostrarInventarioMensual();
     }
 
-    // Calcular inventario a fecha 28 del mes seleccionado
-    function calcularInventario(mesSeleccionado) {
+    function calcularInventario(mes) {
+        const fechaLimite = new Date(`${mes}-01T00:00:00`);
 
-        const fechaCorte = `${mesSeleccionado}-28`;
+        fechaLimite.setMonth(fechaLimite.getMonth() + 1);
+
+        const limite =
+            `${fechaLimite.getFullYear()}-${String(
+                fechaLimite.getMonth() + 1
+            ).padStart(2, "0")}-01`;
 
         return PRODUCTS.map(producto => {
-
-            // Movimientos del producto hasta la fecha de corte
-            const movimientos = INVENTORYS.filter(movimiento =>
-                movimiento.id_prod === producto.id_prod &&
-                movimiento.date_inv <= fechaCorte
+            const movimientos = INVENTORYS.filter(m =>
+                Number(m.id_prod) === Number(producto.id_prod) &&
+                m.date_inv < limite
             );
 
-            // Calcular existencia acumulada
-            const cantidadEntrada = movimientos.reduce(
-                (total, movimiento) =>
-                    total + Number(movimiento.input_inv || 0),
+            const entradas = movimientos.reduce(
+                (s, m) => s + numero(m.input_inv),
                 0
             );
 
-            const cantidadSalida = movimientos.reduce(
-                (total, movimiento) =>
-                    total + Number(movimiento.output_inv || 0),
+            const salidas = movimientos.reduce(
+                (s, m) => s + numero(m.output_inv),
                 0
             );
 
-            const cantidad = cantidadEntrada - cantidadSalida;
+            const cantidad = entradas - salidas;
 
-            // Buscar unidad de medida
             const unidad = UNIT_TYPES.find(
-                u => u.id_unit === producto.id_unit_type
+                u => Number(u.id_unit) === Number(producto.id_unit_type)
             );
 
-            const precioUnitario = Number(producto.price) || 0;
-
-            const valorTotal = cantidad * precioUnitario;
+            const costoUnitario = numero(producto.price);
 
             return {
                 nombre: producto.name_prod,
                 unidad: unidad ? unidad.name_unit : "",
-                cantidad: cantidad,
-                precioUnitario: precioUnitario,
-                valorTotal: valorTotal
+                cantidad,
+                costoUnitario,
+                valorTotal: cantidad * costoUnitario
             };
-
-        }).filter(producto => producto.cantidad > 0);
-
+        }).filter(p => p.cantidad > 0);
     }
 
-    // Mostrar inventario mensual en la tabla
     function mostrarInventarioMensual() {
+        tablaMensual.innerHTML = "";
 
-        const mesSeleccionado = selectMes.value;
-
-        tabla.innerHTML = "";
-
-        if (!mesSeleccionado) {
+        if (!selectMes.value) {
             inventarioMensualActual = [];
             totalInventarioActual = 0;
-            totalElemento.textContent = formatoCOP(0);
+            totalMensual.textContent = formatoCOP(0);
             return;
         }
 
-        inventarioMensualActual = calcularInventario(mesSeleccionado);
+        inventarioMensualActual = calcularInventario(
+            selectMes.value
+        );
 
-        totalInventarioActual = 0;
+        totalInventarioActual = inventarioMensualActual.reduce(
+            (s, p) => s + p.valorTotal,
+            0
+        );
 
         inventarioMensualActual.forEach(producto => {
-
-            totalInventarioActual += producto.valorTotal;
-
             const fila = document.createElement("tr");
 
             fila.innerHTML = `
                 <td>
                     <h6 class="textSecondary fw-semibold">
-                        ${producto.nombre}
+                        ${escapar(producto.nombre)}
                     </h6>
                 </td>
-
                 <td>
                     <h6 class="textSecondary fw-semibold">
-                        ${producto.cantidad} ${producto.unidad}
+                        ${producto.cantidad} ${escapar(producto.unidad)}
                     </h6>
                 </td>
-
                 <td>
                     <h6 class="textSecondary fw-semibold">
-                        ${formatoCOP(producto.precioUnitario)}
+                        ${formatoCOP(producto.costoUnitario)}
                     </h6>
                 </td>
-
                 <td>
                     <h6 class="textSecondary fw-semibold">
                         ${formatoCOP(producto.valorTotal)}
                     </h6>
-                </td>
-            `;
+                </td>`;
 
-            tabla.appendChild(fila);
-
+            tablaMensual.appendChild(fila);
         });
 
-        if (inventarioMensualActual.length === 0) {
-
-            tabla.innerHTML = `
+        if (!inventarioMensualActual.length) {
+            tablaMensual.innerHTML = `
                 <tr>
-                    <td colspan="4" class="text-center">
+                    <td colspan="4"
+                        class="text-center textSecondary fw-semibold">
                         No hay inventario registrado para este mes.
                     </td>
-                </tr>
-            `;
+                </tr>`;
         }
 
-        totalElemento.textContent = formatoCOP(totalInventarioActual);
+        totalMensual.textContent = formatoCOP(
+            totalInventarioActual
+        );
     }
 
-    // Cambiar mes seleccionado
-    selectMes.addEventListener("change", mostrarInventarioMensual);
+    selectMes.addEventListener(
+        "change",
+        mostrarInventarioMensual
+    );
 
-    // Descargar PDF
+    /* ---------- Exportar PDF ---------- */
+
     btnDescargar.addEventListener("click", () => {
+        const mes = selectMes.value;
 
-        const mesSeleccionado = selectMes.value;
-
-        if (!mesSeleccionado) {
+        if (!mes) {
             alert("Selecciona un mes para descargar el inventario.");
             return;
         }
 
-        if (inventarioMensualActual.length === 0) {
+        if (!inventarioMensualActual.length) {
             alert("No hay productos para generar el PDF.");
             return;
         }
 
-        const { jsPDF } = window.jspdf;
+        if (!window.jspdf?.jsPDF) {
+            alert(
+                "No se pudo cargar jsPDF. Verifica tu conexión o la librería."
+            );
+            return;
+        }
 
+        const { jsPDF } = window.jspdf;
         const documento = new jsPDF();
 
-        const [anio, mes] = mesSeleccionado.split("-");
+        if (typeof documento.autoTable !== "function") {
+            alert(
+                "No se pudo cargar el complemento jsPDF-AutoTable."
+            );
+            return;
+        }
 
-        const fechaCorte = `28/${mes}/${anio}`;
+        const [anio, mesNumero] = mes.split("-");
+
+        const fechaLimite = new Date(
+            Number(anio),
+            Number(mesNumero),
+            0
+        );
+
+        const diaFinal = String(
+            fechaLimite.getDate()
+        ).padStart(2, "0");
+
+        const fechaCorte =
+            `${diaFinal}/${mesNumero}/${anio}`;
 
         const nombreMes = new Date(
             Number(anio),
-            Number(mes) - 1,
+            Number(mesNumero) - 1,
             1
         ).toLocaleDateString("es-CO", {
             month: "long",
             year: "numeric"
         });
 
-        // Título
         documento.setFontSize(16);
         documento.text("INVENTARIO MENSUAL", 14, 20);
 
         documento.setFontSize(11);
+        documento.text(`Periodo: ${nombreMes}`, 14, 30);
+        documento.text(`Existencias al: ${fechaCorte}`, 14, 37);
         documento.text(
-            `Periodo: ${nombreMes}`,
+            "Valor calculado con costo de compra unitario",
             14,
-            30
+            44
         );
 
-        documento.text(
-            `Existencias al: ${fechaCorte}`,
-            14,
-            37
-        );
-
-        // Preparar filas del PDF
-        const filas = inventarioMensualActual.map(producto => [
-            producto.nombre,
-            `${producto.cantidad} ${producto.unidad}`,
-            formatoCOP(producto.precioUnitario),
-            formatoCOP(producto.valorTotal)
+        const filas = inventarioMensualActual.map(p => [
+            p.nombre,
+            `${p.cantidad} ${p.unidad}`,
+            formatoCOP(p.costoUnitario),
+            formatoCOP(p.valorTotal)
         ]);
 
-        // Generar tabla
         documento.autoTable({
-
-            startY: 45,
-
+            startY: 50,
             head: [[
                 "Producto",
                 "Cantidad",
-                "Precio unitario",
+                "Costo unitario",
                 "Valor total"
             ]],
-
             body: filas,
-
             foot: [[
                 "Valor total del inventario",
                 "",
                 "",
                 formatoCOP(totalInventarioActual)
             ]],
-
             theme: "grid",
-
             styles: {
                 fontSize: 9,
                 cellPadding: 3
             },
-
             headStyles: {
                 fillColor: [70, 70, 70]
             },
-
             footStyles: {
                 fontStyle: "bold"
             }
-
         });
 
-        // Descargar archivo
-        documento.save(`Inventario_${mesSeleccionado}.pdf`);
-
+        documento.save(`Inventario_${mes}.pdf`);
     });
 
-    // Inicializar
-    cargarMeses();
+    /* ---------- Actualizar todos los apartados ---------- */
 
-    // Permitir actualizar desde otros archivos
-    window.actualizarInventarioMensual = mostrarInventarioMensual;
+    function actualizarTodo() {
+        cargarInventario();
+        filtrarMovimientos();
+        cargarMeses(false);
+    }
 
+    /* ---------- Inicialización ---------- */
+
+    cargarUnidades();
+    cargarProductos();
+
+    inputFecha.value = fechaLocal();
+
+    cargarInventario();
+    mostrarMovimientos();
+    cargarMeses(true);
+
+    window.actualizarInventarioMensual = () => cargarMeses(false);
 });
