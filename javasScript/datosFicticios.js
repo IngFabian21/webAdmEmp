@@ -587,7 +587,7 @@ const UNIT_TYPES = [
     },
     {
         id_unit: 6,
-        name_unit: "Caja",
+        name_unit: "Cubeta",
         descrip: "Producto almacenado por caja"
     }
 ];

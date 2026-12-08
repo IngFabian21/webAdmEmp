@@ -1,10 +1,16 @@
 
 /* ==========================================================
-   INVENTARIO - Consultar, movimientos e inventario mensual
+   INVENTARIO - Consultas, productos, movimientos e inventario
+   Los datos se consultan desde MySQL mediante la API.
    PRODUCTS.price representa el costo de compra unitario.
    ========================================================== */
 
 document.addEventListener("DOMContentLoaded", () => {
+
+    // =====================================================
+    // 1. ELEMENTOS Y VALIDACIÓN INICIAL
+    // =====================================================
+
     const requeridos = [
         "tablaInventario", "formNuevoProducto", "unidadMedidad",
         "tablaMovimientos", "filtroFecha", "filtroProducto",
@@ -14,7 +20,9 @@ document.addEventListener("DOMContentLoaded", () => {
         "totalInventarioMensual", "btnDescargarInventario"
     ];
 
-    const faltantes = requeridos.filter(id => !document.getElementById(id));
+    const faltantes = requeridos.filter(
+        id => !document.getElementById(id)
+    );
 
     if (faltantes.length) {
         console.error("Inventario: faltan elementos HTML:", faltantes);
@@ -33,6 +41,15 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     const $ = id => document.getElementById(id);
+
+    function formatearFecha(fecha) {
+    if (!fecha) return "";
+
+    const fechaTexto = String(fecha).substring(0, 10);
+    const [anio, mes, dia] = fechaTexto.split("-");
+
+    return `${dia}/${mes}/${anio}`;
+}
 
     const tablaInventario = $("tablaInventario");
     const formularioProducto = $("formNuevoProducto");
@@ -56,11 +73,73 @@ document.addEventListener("DOMContentLoaded", () => {
     let inventarioMensualActual = [];
     let totalInventarioActual = 0;
 
+    // =====================================================
+    // 2. CONFIGURACIÓN DE API
+    // =====================================================
+
+    const API_INVENTARIO = "http://localhost:3000/api/inventario";
+
+    async function consultarAPI(ruta, opciones = {}) {
+        const token = Auth.obtenerToken();
+
+        if (!token) {
+            throw new Error("No hay una sesión activa. Inicia sesión nuevamente.");
+        }
+
+        const respuesta = await fetch(`${API_INVENTARIO}${ruta}`, {
+            ...opciones,
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${token}`,
+                ...opciones.headers
+            }
+        });
+
+        const datos = await respuesta.json().catch(() => ({}));
+
+        if (!respuesta.ok) {
+            throw new Error(
+                datos.mensaje || "Error al comunicarse con el servidor."
+            );
+        }
+
+        return datos;
+    }
+
+
+    async function cargarDatosDesdeBD() {
+        const [unidades, productos, movimientos] = await Promise.all([
+            consultarAPI("/unidades"),
+            consultarAPI("/productos"),
+            consultarAPI("/movimientos")
+        ]);
+
+        if (
+            !Array.isArray(unidades) ||
+            !Array.isArray(productos) ||
+            !Array.isArray(movimientos)
+        ) {
+            throw new Error(
+                "El servidor devolvió información con un formato incorrecto."
+            );
+        }
+
+        // Actualizar los arreglos que utiliza el resto del archivo.
+        UNIT_TYPES.splice(0, UNIT_TYPES.length, ...unidades);
+        PRODUCTS.splice(0, PRODUCTS.length, ...productos);
+        INVENTORYS.splice(0, INVENTORYS.length, ...movimientos);
+    }
+
+    // =====================================================
+    // 3. FUNCIONES GENERALES
+    // =====================================================
+
     const numero = valor =>
         Number.isFinite(Number(valor)) ? Number(valor) : 0;
 
     const fechaLocal = () => {
         const hoy = new Date();
+
         return new Date(
             hoy.getTime() - hoy.getTimezoneOffset() * 60000
         ).toISOString().slice(0, 10);
@@ -83,8 +162,22 @@ document.addEventListener("DOMContentLoaded", () => {
         })[caracter]);
 
     const compararMovimientos = (a, b) =>
-        b.date_inv.localeCompare(a.date_inv) ||
+        String(b.date_inv).localeCompare(String(a.date_inv)) ||
         numero(b.id_inventory) - numero(a.id_inventory);
+
+    function cerrarModal(id) {
+        const elemento = $(id);
+
+        if (!elemento || !window.bootstrap?.Modal) return;
+
+        const instancia = bootstrap.Modal.getInstance(elemento);
+
+        if (instancia) instancia.hide();
+    }
+
+    // =====================================================
+    // 4. EXISTENCIAS Y MOVIMIENTOS
+    // =====================================================
 
     function obtenerMovimientosProducto(idProducto) {
         return INVENTORYS
@@ -98,24 +191,27 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function obtenerExistencia(idProducto) {
         const ultimo = obtenerUltimoMovimiento(idProducto);
+
         return ultimo ? numero(ultimo.lot_total) : 0;
     }
 
     function obtenerNivel(existencia, minimo) {
         if (existencia <= minimo) return "Bajo";
         if (existencia <= minimo * 2) return "Medio";
+
         return "Alto";
     }
 
-    /* ---------- Consultar inventario ---------- */
+    // =====================================================
+    // 5. CONSULTAR Y MOSTRAR INVENTARIO
+    // =====================================================
 
     function cargarInventario() {
         inventarioVista = PRODUCTS.map(producto => {
+
             const movimientos = obtenerMovimientosProducto(
                 producto.id_prod
             );
-
-            if (!movimientos.length) return null;
 
             const ultimaEntrada = movimientos.find(
                 m => numero(m.input_inv) > 0
@@ -125,7 +221,10 @@ document.addEventListener("DOMContentLoaded", () => {
                 u => Number(u.id_unit) === Number(producto.id_unit_type)
             );
 
-            const existencia = numero(movimientos[0].lot_total);
+            // Si no tiene movimientos, su existencia es cero.
+            const existencia = movimientos.length
+                ? numero(movimientos[0].lot_total)
+                : 0;
 
             return {
                 id: producto.id_prod,
@@ -140,7 +239,8 @@ document.addEventListener("DOMContentLoaded", () => {
                     numero(producto.min_stock)
                 )
             };
-        }).filter(Boolean);
+
+        });
 
         mostrarInventario();
     }
@@ -156,10 +256,12 @@ document.addEventListener("DOMContentLoaded", () => {
                         No hay productos registrados.
                     </td>
                 </tr>`;
+
             return;
         }
 
         inventarioVista.forEach(item => {
+
             const color = item.nivel === "Bajo"
                 ? "text-danger"
                 : item.nivel === "Medio"
@@ -174,21 +276,25 @@ document.addEventListener("DOMContentLoaded", () => {
                         ${escapar(item.producto)}
                     </h6>
                 </td>
+
                 <td>
                     <h6 class="textSecondary fw-semibold">
                         ${escapar(item.unidad)}
                     </h6>
                 </td>
+
                 <td>
                     <h6 class="textSecondary fw-semibold">
                         ${item.entrada || "---"}
                     </h6>
                 </td>
+
                 <td>
                     <h6 class="textSecondary fw-semibold">
                         ${item.existencia}
                     </h6>
                 </td>
+
                 <td>
                     <h6 class="${color} fw-semibold">
                         ${item.nivel}
@@ -200,6 +306,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     window.ordenarInventario = columna => {
+
         if (columnaOrden === columna) {
             ordenAscendente = !ordenAscendente;
         } else {
@@ -214,6 +321,7 @@ document.addEventListener("DOMContentLoaded", () => {
         };
 
         inventarioVista.sort((a, b) => {
+
             let va = a[columna];
             let vb = b[columna];
 
@@ -236,21 +344,27 @@ document.addEventListener("DOMContentLoaded", () => {
 
     window.actualizarTablaInventario = cargarInventario;
 
-    /* ---------- Crear producto ---------- */
+    // =====================================================
+    // 6. REGISTRAR PRODUCTOS
+    // =====================================================
 
     function cargarUnidades() {
         selectUnidad.innerHTML =
             '<option value="">Seleccionar unidad</option>';
 
         UNIT_TYPES.forEach(unidad => {
+
             const opcion = document.createElement("option");
+
             opcion.value = unidad.id_unit;
             opcion.textContent = unidad.name_unit;
+
             selectUnidad.appendChild(opcion);
         });
     }
 
-    formularioProducto.addEventListener("submit", event => {
+    formularioProducto.addEventListener("submit", async event => {
+
         event.preventDefault();
 
         const nombre = $("nombreProducto").value.trim();
@@ -259,6 +373,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const existencia = Number($("existenciaInicial").value);
         const minimo = Number($("stockMinimo").value);
 
+        // Validaciones del formulario.
         if (
             !nombre ||
             !Number.isInteger(unidad) ||
@@ -274,6 +389,7 @@ document.addEventListener("DOMContentLoaded", () => {
             return;
         }
 
+        // Comprobación inicial de duplicados en los datos cargados.
         if (
             PRODUCTS.some(
                 p => String(p.name_prod).trim().toLowerCase() ===
@@ -284,47 +400,50 @@ document.addEventListener("DOMContentLoaded", () => {
             return;
         }
 
-        const idProducto = PRODUCTS.length
-            ? Math.max(...PRODUCTS.map(p => numero(p.id_prod))) + 1
-            : 1;
+        try {
 
-        const idMovimiento = INVENTORYS.length
-            ? Math.max(...INVENTORYS.map(m => numero(m.id_inventory))) + 1
-            : 1;
+            await consultarAPI("/productos", {
+                method: "POST",
+                body: JSON.stringify({
+                    name_prod: nombre,
+                    price: costo,
+                    id_unit_type: unidad,
+                    min_stock: minimo,
+                    existenciaInicial: existencia
+                })
+            });
 
-        PRODUCTS.push({
-            id_prod: idProducto,
-            name_prod: nombre,
-            price: costo,
-            id_unit_type: unidad,
-            min_stock: minimo
-        });
+            // Consultar nuevamente los datos guardados en MySQL.
+            await cargarDatosDesdeBD();
 
-        INVENTORYS.push({
-            id_inventory: idMovimiento,
-            id_prod: idProducto,
-            date_inv: fechaLocal(),
-            input_inv: existencia,
-            output_inv: 0,
-            lot_total: existencia
-        });
+            cargarUnidades();
+            cargarProductos();
+            actualizarTodo();
 
-        cargarUnidades();
-        cargarProductos();
-        actualizarTodo();
+            formularioProducto.reset();
 
-        formularioProducto.reset();
-        cerrarModal("modalAddRef");
+            cerrarModal("modalAddRef");
 
-        alert("Producto registrado correctamente.");
+            alert("Producto registrado correctamente.");
+
+        } catch (error) {
+
+            console.error("Error al registrar producto:", error);
+
+            alert(error.message);
+        }
     });
 
-    /* ---------- Tabla de movimientos y filtros ---------- */
+    // =====================================================
+    // 7. TABLA DE MOVIMIENTOS Y FILTROS
+    // =====================================================
 
     function mostrarMovimientos(lista = INVENTORYS) {
+
         tablaMovimientos.innerHTML = "";
 
         [...lista].sort(compararMovimientos).forEach(movimiento => {
+
             const producto = PRODUCTS.find(
                 p => Number(p.id_prod) === Number(movimiento.id_prod)
             );
@@ -337,15 +456,20 @@ document.addEventListener("DOMContentLoaded", () => {
                 <td>
                     <h6 class="textSecondary fw-semibold">
                         ${escapar(
-                            movimiento.date_inv.split("-").reverse().join("/")
+                            String(formatearFecha(movimiento.date_inv))
+                                .split("-")
+                                .reverse()
+                                .join("/")
                         )}
                     </h6>
                 </td>
+
                 <td>
                     <h6 class="textSecondary fw-semibold">
                         ${escapar(producto.name_prod)}
                     </h6>
                 </td>
+
                 <td>
                     <h6 class="text-success fw-semibold">
                         ${numero(movimiento.input_inv) > 0
@@ -353,6 +477,7 @@ document.addEventListener("DOMContentLoaded", () => {
                             : "---"}
                     </h6>
                 </td>
+
                 <td>
                     <h6 class="text-danger fw-semibold">
                         ${numero(movimiento.output_inv) > 0
@@ -360,6 +485,7 @@ document.addEventListener("DOMContentLoaded", () => {
                             : "---"}
                     </h6>
                 </td>
+
                 <td>
                     <h6 class="textSecondary fw-semibold">
                         ${numero(movimiento.lot_total)}
@@ -381,18 +507,21 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function filtrarMovimientos() {
+
         const fecha = filtroFecha.value;
+
         const nombre = filtroProducto.value
             .trim()
             .toLocaleLowerCase("es");
 
         const filtrados = INVENTORYS.filter(m => {
+
             const producto = PRODUCTS.find(
                 p => Number(p.id_prod) === Number(m.id_prod)
             );
 
             return producto &&
-                (!fecha || m.date_inv === fecha) &&
+                (!fecha || String(m.date_inv).slice(0, 10) === fecha) &&
                 (
                     !nombre ||
                     producto.name_prod
@@ -408,25 +537,33 @@ document.addEventListener("DOMContentLoaded", () => {
     filtroProducto.addEventListener("input", filtrarMovimientos);
 
     $("btnBorrarFiltros").addEventListener("click", () => {
+
         filtroFecha.value = "";
         filtroProducto.value = "";
+
         mostrarMovimientos();
     });
 
     window.actualizarTablaMovimientos = filtrarMovimientos;
 
-    /* ---------- Registrar movimiento ---------- */
+    // =====================================================
+    // 8. CARGAR PRODUCTOS EN EL FORMULARIO DE MOVIMIENTOS
+    // =====================================================
 
     function cargarProductos() {
+
         const seleccionado = selectProducto.value;
 
         selectProducto.innerHTML =
             '<option value="">Seleccionar producto</option>';
 
         PRODUCTS.forEach(producto => {
+
             const opcion = document.createElement("option");
+
             opcion.value = producto.id_prod;
             opcion.textContent = producto.name_prod;
+
             selectProducto.appendChild(opcion);
         });
 
@@ -440,6 +577,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function mostrarExistencia() {
+
         if (!selectProducto.value) {
             existenciaProducto.textContent = "Existencia actual: ---";
             return;
@@ -452,9 +590,15 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     selectProducto.addEventListener("change", mostrarExistencia);
+
     inputFecha.value = fechaLocal();
 
-    formularioMovimiento.addEventListener("submit", event => {
+    // =====================================================
+    // 9. REGISTRAR MOVIMIENTOS
+    // =====================================================
+
+    formularioMovimiento.addEventListener("submit", async event => {
+
         event.preventDefault();
 
         const tipoSeleccionado = document.querySelector(
@@ -473,6 +617,7 @@ document.addEventListener("DOMContentLoaded", () => {
             p => Number(p.id_prod) === idProducto
         );
 
+        // Validaciones iniciales
         if (
             !producto ||
             !["entrada", "salida"].includes(tipo) ||
@@ -484,73 +629,100 @@ document.addEventListener("DOMContentLoaded", () => {
             return;
         }
 
-        const ultimo = obtenerUltimoMovimiento(idProducto);
-
-        if (ultimo && fecha < ultimo.date_inv) {
-            alert(
-                `La fecha no puede ser anterior al último movimiento registrado (${ultimo.date_inv.split("-").reverse().join("/")}).`
-            );
+        // Máximo tres decimales, según DECIMAL(12,3).
+        if (
+            Math.round(cantidad * 1000) / 1000 !== cantidad
+        ) {
+            alert("La cantidad admite máximo tres decimales.");
             return;
         }
 
+        // Validación visual de fecha.
+        const ultimo = obtenerUltimoMovimiento(idProducto);
+
+        if (
+            ultimo &&
+            fecha < String(ultimo.date_inv).slice(0, 10)
+        ) {
+            alert(
+                `La fecha no puede ser anterior al último movimiento registrado (${formatearFecha(ultimo.date_inv)}).`
+            );
+
+            return;
+        }
+
+        // Validación visual de existencia.
+        // El backend volverá a validar el saldo antes de guardar.
         const existencia = obtenerExistencia(idProducto);
 
         if (tipo === "salida" && cantidad > existencia) {
             alert(
                 `No hay suficiente existencia. Disponible: ${existencia}`
             );
+
             return;
         }
 
-        const entrada = tipo === "entrada" ? cantidad : 0;
-        const salida = tipo === "salida" ? cantidad : 0;
+        try {
 
-        const saldo = tipo === "entrada"
-            ? existencia + cantidad
-            : existencia - cantidad;
+            const resultado = await consultarAPI("/movimientos", {
+                method: "POST",
+                body: JSON.stringify({
+                    id_prod: idProducto,
+                    date_inv: fecha,
+                    tipo,
+                    cantidad
+                })
+            });
 
-        const nuevoId = INVENTORYS.length
-            ? Math.max(...INVENTORYS.map(m => numero(m.id_inventory))) + 1
-            : 1;
+            // Consultar nuevamente los datos reales de MySQL.
+            await cargarDatosDesdeBD();
 
-        INVENTORYS.push({
-            id_inventory: nuevoId,
-            id_prod: idProducto,
-            date_inv: fecha,
-            input_inv: entrada,
-            output_inv: salida,
-            lot_total: saldo
-        });
+            // Actualizar todas las vistas.
+            cargarInventario();
+            mostrarMovimientos();
+            cargarProductos();
+            cargarMeses(false);
 
-        actualizarTodo();
+            // Limpiar formulario.
+            formularioMovimiento.reset();
 
-        formularioMovimiento.reset();
-        inputFecha.value = fechaLocal();
+            inputFecha.value = fechaLocal();
 
-        cargarProductos();
-        cerrarModal("modalAddReMov");
+            mostrarExistencia();
 
-        alert("Movimiento registrado correctamente.");
+            // Cerrar modal.
+            cerrarModal("modalAddReMov");
+
+            alert(
+                resultado.mensaje ||
+                "Movimiento registrado correctamente."
+            );
+
+        } catch (error) {
+
+            console.error(
+                "Error al registrar movimiento:",
+                error
+            );
+
+            alert(error.message);
+        }
     });
-
-    function cerrarModal(id) {
-        const elemento = $(id);
-
-        if (!elemento || !window.bootstrap?.Modal) return;
-
-        const instancia = bootstrap.Modal.getInstance(elemento);
-
-        if (instancia) instancia.hide();
-    }
-
-    /* ---------- Inventario mensual ---------- */
+    
+    // =====================================================
+    // 10. INVENTARIO MENSUAL
+    // =====================================================
 
     function cargarMeses(seleccionarReciente = false) {
+
         const mesAnterior = selectMes.value;
 
         const meses = [
             ...new Set(
-                INVENTORYS.map(m => String(m.date_inv).slice(0, 7))
+                INVENTORYS.map(m =>
+                    String(m.date_inv).slice(0, 7)
+                )
             )
         ].sort().reverse();
 
@@ -558,6 +730,7 @@ document.addEventListener("DOMContentLoaded", () => {
             '<option value="">Seleccionar mes</option>';
 
         meses.forEach(mes => {
+
             const [anio, mesNumero] = mes.split("-");
 
             const fecha = new Date(
@@ -572,7 +745,9 @@ document.addEventListener("DOMContentLoaded", () => {
             });
 
             const opcion = document.createElement("option");
+
             opcion.value = mes;
+
             opcion.textContent =
                 nombre.charAt(0).toUpperCase() + nombre.slice(1);
 
@@ -589,6 +764,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function calcularInventario(mes) {
+
         const fechaLimite = new Date(`${mes}-01T00:00:00`);
 
         fechaLimite.setMonth(fechaLimite.getMonth() + 1);
@@ -599,9 +775,10 @@ document.addEventListener("DOMContentLoaded", () => {
             ).padStart(2, "0")}-01`;
 
         return PRODUCTS.map(producto => {
+
             const movimientos = INVENTORYS.filter(m =>
                 Number(m.id_prod) === Number(producto.id_prod) &&
-                m.date_inv < limite
+                String(m.date_inv).slice(0, 10) < limite
             );
 
             const entradas = movimientos.reduce(
@@ -629,16 +806,21 @@ document.addEventListener("DOMContentLoaded", () => {
                 costoUnitario,
                 valorTotal: cantidad * costoUnitario
             };
+
         }).filter(p => p.cantidad > 0);
     }
 
     function mostrarInventarioMensual() {
+
         tablaMensual.innerHTML = "";
 
         if (!selectMes.value) {
+
             inventarioMensualActual = [];
             totalInventarioActual = 0;
+
             totalMensual.textContent = formatoCOP(0);
+
             return;
         }
 
@@ -652,6 +834,7 @@ document.addEventListener("DOMContentLoaded", () => {
         );
 
         inventarioMensualActual.forEach(producto => {
+
             const fila = document.createElement("tr");
 
             fila.innerHTML = `
@@ -660,16 +843,19 @@ document.addEventListener("DOMContentLoaded", () => {
                         ${escapar(producto.nombre)}
                     </h6>
                 </td>
+
                 <td>
                     <h6 class="textSecondary fw-semibold">
                         ${producto.cantidad} ${escapar(producto.unidad)}
                     </h6>
                 </td>
+
                 <td>
                     <h6 class="textSecondary fw-semibold">
                         ${formatoCOP(producto.costoUnitario)}
                     </h6>
                 </td>
+
                 <td>
                     <h6 class="textSecondary fw-semibold">
                         ${formatoCOP(producto.valorTotal)}
@@ -680,6 +866,7 @@ document.addEventListener("DOMContentLoaded", () => {
         });
 
         if (!inventarioMensualActual.length) {
+
             tablaMensual.innerHTML = `
                 <tr>
                     <td colspan="4"
@@ -699,9 +886,12 @@ document.addEventListener("DOMContentLoaded", () => {
         mostrarInventarioMensual
     );
 
-    /* ---------- Exportar PDF ---------- */
+    // =====================================================
+    // 11. EXPORTAR INVENTARIO A PDF
+    // =====================================================
 
     btnDescargar.addEventListener("click", () => {
+
         const mes = selectMes.value;
 
         if (!mes) {
@@ -722,6 +912,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         const { jsPDF } = window.jspdf;
+
         const documento = new jsPDF();
 
         if (typeof documento.autoTable !== "function") {
@@ -761,6 +952,7 @@ document.addEventListener("DOMContentLoaded", () => {
         documento.setFontSize(11);
         documento.text(`Periodo: ${nombreMes}`, 14, 30);
         documento.text(`Existencias al: ${fechaCorte}`, 14, 37);
+
         documento.text(
             "Valor calculado con costo de compra unitario",
             14,
@@ -776,27 +968,34 @@ document.addEventListener("DOMContentLoaded", () => {
 
         documento.autoTable({
             startY: 50,
+
             head: [[
                 "Producto",
                 "Cantidad",
                 "Costo unitario",
                 "Valor total"
             ]],
+
             body: filas,
+
             foot: [[
                 "Valor total del inventario",
                 "",
                 "",
                 formatoCOP(totalInventarioActual)
             ]],
+
             theme: "grid",
+
             styles: {
                 fontSize: 9,
                 cellPadding: 3
             },
+
             headStyles: {
                 fillColor: [70, 70, 70]
             },
+
             footStyles: {
                 fontStyle: "bold"
             }
@@ -805,7 +1004,9 @@ document.addEventListener("DOMContentLoaded", () => {
         documento.save(`Inventario_${mes}.pdf`);
     });
 
-    /* ---------- Actualizar todos los apartados ---------- */
+    // =====================================================
+    // 12. ACTUALIZAR LOS APARTADOS
+    // =====================================================
 
     function actualizarTodo() {
         cargarInventario();
@@ -813,16 +1014,54 @@ document.addEventListener("DOMContentLoaded", () => {
         cargarMeses(false);
     }
 
-    /* ---------- Inicialización ---------- */
+    // =====================================================
+    // 13. INICIALIZACIÓN DESDE MYSQL
+    // =====================================================
 
-    cargarUnidades();
-    cargarProductos();
+    async function inicializarInventario() {
 
-    inputFecha.value = fechaLocal();
+        try {
 
-    cargarInventario();
-    mostrarMovimientos();
-    cargarMeses(true);
+            await cargarDatosDesdeBD();
+
+            cargarUnidades();
+            cargarProductos();
+
+            inputFecha.value = fechaLocal();
+
+            cargarInventario();
+            mostrarMovimientos();
+            cargarMeses(true);
+
+        } catch (error) {
+
+            console.error(
+                "Error al inicializar inventario:",
+                error
+            );
+
+            tablaInventario.innerHTML = `
+                <tr>
+                    <td colspan="5"
+                        class="text-center text-danger">
+                        No fue posible cargar el inventario.
+                    </td>
+                </tr>`;
+
+            tablaMovimientos.innerHTML = `
+                <tr>
+                    <td colspan="5"
+                        class="text-center text-danger">
+                        No fue posible cargar los movimientos.
+                    </td>
+                </tr>`;
+
+            alert(error.message);
+        }
+    }
 
     window.actualizarInventarioMensual = () => cargarMeses(false);
+
+    inicializarInventario();
+
 });
