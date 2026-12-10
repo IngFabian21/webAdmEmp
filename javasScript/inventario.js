@@ -7,6 +7,14 @@
 
 document.addEventListener("DOMContentLoaded", () => {
 
+  // =====================================================
+    // 1. DATOS DEL INVENTARIO CARGADOS DESDE MYSQL
+    // =====================================================
+
+    let PRODUCTS = [];
+    let INVENTORYS = [];
+    let UNIT_TYPES = [];
+
     // =====================================================
     // 1. ELEMENTOS Y VALIDACIÓN INICIAL
     // =====================================================
@@ -26,17 +34,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (faltantes.length) {
         console.error("Inventario: faltan elementos HTML:", faltantes);
-        return;
-    }
-
-    if (
-        typeof PRODUCTS === "undefined" ||
-        typeof INVENTORYS === "undefined" ||
-        typeof UNIT_TYPES === "undefined"
-    ) {
-        console.error(
-            "Inventario: no se encontraron PRODUCTS, INVENTORYS o UNIT_TYPES en datosFicticios.js."
-        );
         return;
     }
 
