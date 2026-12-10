@@ -13,7 +13,8 @@ const pool = mysql.createPool({
     waitForConnections: true,
     connectionLimit: 10,
     queueLimit: 0,
-    dateStrings: true
+    dateStrings: true,
+    allowPublicKeyRetrieval: true
 });
 
 export default pool;

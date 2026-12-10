@@ -1,363 +1,347 @@
-/* =========================================================
+
+/* ==========================================================
    ECONOMÍA
-   Modelo actualizado:
-   CONCEPT_DETAILS:
-   id_concept, name_concept, type_concept,
-   description, status_concept
+   Datos consultados y registrados mediante la API de MySQL.
+   API: http://localhost:3000/api/economia
+   ========================================================== */
 
-   ACCOUNTINGS:
-   id_accounting, id_concept, id_user,
-   date_accounting, amount, description
-========================================================= */
+document.addEventListener("DOMContentLoaded", async function () {
 
+    // =====================================================
+    // 1. CONFIGURACIÓN Y ELEMENTOS GENERALES
+    // =====================================================
 
-/* =========================================================
-   1. PANEL DE MOVIMIENTOS
-========================================================= */
+    const API_ECONOMIA = "http://localhost:3000/api/economia";
 
-document.addEventListener("DOMContentLoaded", function () {
+    let conceptosEconomia = [];
+    let movimientosEconomia = [];
+    let graficaEconomia = null;
 
-    /* ELEMENTOS HTML */
+    const obtenerToken = () => {
+        if (!window.Auth || typeof Auth.obtenerToken !== "function") {
+            throw new Error("No se encontró el sistema de autenticación.");
+        }
 
-    const totalIngresosMes = document.getElementById("totalIngresosMes");
-    const totalGastosMes = document.getElementById("totalGastosMes");
-    const balanceMes = document.getElementById("balanceMes");
+        const token = Auth.obtenerToken();
 
-    const tablaMovimientosEconomia = document.getElementById(
-        "tablaMovimientosEconomia"
-    );
+        if (!token) {
+            throw new Error("La sesión ha expirado. Inicia sesión nuevamente.");
+        }
 
-    const mesMovimientosEconomia = document.getElementById(
-        "mesMovimientosEconomia"
-    );
+        return token;
+    };
 
-    const btnBuscarMovimientosEconomia = document.getElementById(
-        "btnBuscarMovimientosEconomia"
-    );
+    async function consultarAPI(ruta, opciones = {}) {
 
+        const token = obtenerToken();
 
-    /* VALIDAR ELEMENTOS Y DATOS */
+        const configuracion = {
+            ...opciones,
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": `Bearer ${token}`,
+                ...(opciones.headers || {})
+            }
+        };
 
-    if (
-        !totalIngresosMes ||
-        !totalGastosMes ||
-        !tablaMovimientosEconomia ||
-        !Array.isArray(ACCOUNTINGS) ||
-        !Array.isArray(CONCEPT_DETAILS)
-    ) {
-        console.error("No se encontraron los elementos o datos del módulo Economía.");
-        return;
+        const respuesta = await fetch(`${API_ECONOMIA}${ruta}`, configuracion);
+
+        let datos = {};
+
+        try {
+            datos = await respuesta.json();
+        } catch {
+            datos = {};
+        }
+
+        if (!respuesta.ok) {
+            throw new Error(
+                datos.mensaje || `Error en la solicitud (${respuesta.status}).`
+            );
+        }
+
+        return datos;
     }
 
-
-    /* FORMATO DE MONEDA */
+    function mostrarMensaje(mensaje, tipo = "success") {
+        alert(mensaje);
+    }
 
     function formatoCOPEconomia(valor) {
-
         return new Intl.NumberFormat("es-CO", {
             style: "currency",
             currency: "COP",
             maximumFractionDigits: 0
         }).format(Number(valor) || 0);
-
     }
-
-
-    /* FORMATO DE FECHA */
 
     function formatoFechaEconomia(fecha) {
 
-        if (!fecha) return "Sin fecha";
+        if (!fecha) return "";
 
-        const [anio, mes, dia] = fecha.split("-");
+        const texto = String(fecha).substring(0, 10);
 
-        return `${dia}-${mes}-${anio}`;
+        const partes = texto.split("-");
 
+        if (partes.length !== 3) return texto;
+
+        return `${partes[2]}/${partes[1]}/${partes[0]}`;
     }
 
+    function obtenerFechaLocal() {
 
-    /* OBTENER CONCEPTO DEL MOVIMIENTO */
+        const fecha = new Date();
 
-    function obtenerConceptoEconomia(idConcepto) {
+        const anio = fecha.getFullYear();
+        const mes = String(fecha.getMonth() + 1).padStart(2, "0");
+        const dia = String(fecha.getDate()).padStart(2, "0");
 
-        return CONCEPT_DETAILS.find(concepto =>
-            Number(concepto.id_concept) === Number(idConcepto)
+        return `${anio}-${mes}-${dia}`;
+    }
+
+    function obtenerMesActual() {
+        return obtenerFechaLocal().substring(0, 7);
+    }
+
+    function escaparHTML(valor) {
+
+        return String(valor ?? "").replace(/[&<>"']/g, caracter => ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#039;"
+        })[caracter]);
+    }
+
+    function obtenerConceptoPorId(id) {
+        return conceptosEconomia.find(
+            concepto => Number(concepto.id_concept) === Number(id)
         );
-
     }
 
+    function obtenerTipoTexto(tipo) {
+        return tipo === "IN" ? "Ingreso" : "Egreso";
+    }
 
-    /* OBTENER ÚLTIMO MES REGISTRADO */
+    function obtenerColorTipo(tipo) {
+        return tipo === "IN" ? "success" : "danger";
+    }
 
-    function obtenerUltimoMesRegistrado() {
+    // =====================================================
+    // 2. CONSULTAS GENERALES
+    // =====================================================
 
-        if (ACCOUNTINGS.length === 0) {
-            return null;
+    async function cargarConceptosDesdeAPI() {
+
+        const datos = await consultarAPI("/conceptos");
+
+        conceptosEconomia = Array.isArray(datos) ? datos : [];
+
+        return conceptosEconomia;
+    }
+
+    async function cargarMovimientosDesdeAPI(mes = "") {
+
+        const parametros = mes
+            ? `?mes=${encodeURIComponent(mes)}`
+            : "";
+
+        const datos = await consultarAPI(`/movimientos${parametros}`);
+
+        return Array.isArray(datos) ? datos : [];
+    }
+
+    // =====================================================
+    // 3. PANEL DE MOVIMIENTOS
+    // =====================================================
+
+    const mesMovimientos = document.getElementById(
+        "mesMovimientosEconomia"
+    );
+
+    const btnBuscarMovimientos = document.getElementById(
+        "btnBuscarMovimientosEconomia"
+    );
+
+    const tablaMovimientos = document.getElementById(
+        "tablaMovimientosEconomia"
+    );
+
+    const totalIngresosMes = document.getElementById(
+        "totalIngresosMes"
+    );
+
+    const totalGastosMes = document.getElementById(
+        "totalGastosMes"
+    );
+
+    const balanceMes = document.getElementById(
+        "balanceMes"
+    );
+
+    function obtenerUltimoMesRegistrado(movimientos) {
+
+        if (!movimientos.length) {
+            return obtenerMesActual();
         }
 
-        const fechas = ACCOUNTINGS
-            .map(movimiento => movimiento.date_accounting)
-            .filter(Boolean)
+        const fechas = movimientos
+            .map(movimiento =>
+                String(movimiento.date_accounting).substring(0, 7)
+            )
+            .filter(mes => /^\d{4}-\d{2}$/.test(mes))
             .sort();
 
-        return fechas.length > 0
-            ? fechas[fechas.length - 1].substring(0, 7)
-            : null;
-
+        return fechas.length
+            ? fechas[fechas.length - 1]
+            : obtenerMesActual();
     }
 
+    function actualizarResumenMensual(movimientos) {
 
-    /* OBTENER MOVIMIENTOS DEL MES */
+        let ingresos = 0;
+        let gastos = 0;
 
-    function obtenerMovimientosDelMes(mes) {
-
-        return ACCOUNTINGS.filter(movimiento =>
-            movimiento.date_accounting &&
-            movimiento.date_accounting.substring(0, 7) === mes
-        );
-
-    }
-
-
-    /* CALCULAR INGRESOS DEL MES */
-
-    function calcularIngresosMes(movimientos) {
-
-        return movimientos.reduce((total, movimiento) => {
-
-            const concepto = obtenerConceptoEconomia(
-                movimiento.id_concept
-            );
-
-            if (concepto?.type_concept === "IN") {
-                return total + (Number(movimiento.amount) || 0);
-            }
-
-            return total;
-
-        }, 0);
-
-    }
-
-
-    /* CALCULAR GASTOS DEL MES */
-
-    function calcularGastosMes(movimientos) {
-
-        return movimientos.reduce((total, movimiento) => {
-
-            const concepto = obtenerConceptoEconomia(
-                movimiento.id_concept
-            );
-
-            if (concepto?.type_concept === "OUT") {
-                return total + (Number(movimiento.amount) || 0);
-            }
-
-            return total;
-
-        }, 0);
-
-    }
-
-
-    /* MOSTRAR TARJETAS */
-
-    function mostrarResumenEconomico(movimientos) {
-
-        const ingresos = calcularIngresosMes(movimientos);
-        const gastos = calcularGastosMes(movimientos);
-        const balance = ingresos - gastos;
-
-        totalIngresosMes.textContent = formatoCOPEconomia(ingresos);
-        totalGastosMes.textContent = formatoCOPEconomia(gastos);
-
-        if (balanceMes) {
-            balanceMes.textContent = formatoCOPEconomia(balance);
-        }
-
-    }
-
-
-    /* CREAR CELDA DE TABLA */
-
-    function crearCeldaMovimiento(texto, clase = "textSecondary fw-semibold") {
-
-        const celda = document.createElement("td");
-        const contenido = document.createElement("h6");
-
-        contenido.className = clase;
-        contenido.textContent = texto;
-
-        celda.appendChild(contenido);
-
-        return celda;
-
-    }
-
-
-    /* MOSTRAR TABLA DE MOVIMIENTOS */
-
-    function mostrarTablaEconomia(movimientos) {
-
-        tablaMovimientosEconomia.innerHTML = "";
-
-        if (movimientos.length === 0) {
-
-            const fila = document.createElement("tr");
-            const celda = document.createElement("td");
-
-            celda.colSpan = 5;
-            celda.className = "text-center textSecondary fw-semibold";
-            celda.textContent = "No hay movimientos registrados para este mes.";
-
-            fila.appendChild(celda);
-            tablaMovimientosEconomia.appendChild(fila);
-
-            return;
-
-        }
-
-
-        // Ordenar del más reciente al más antiguo.
-
-        const movimientosOrdenados = [...movimientos].sort((a, b) =>
-            b.date_accounting.localeCompare(a.date_accounting)
-        );
-
-
-        movimientosOrdenados.forEach(movimiento => {
-
-            const concepto = obtenerConceptoEconomia(
-                movimiento.id_concept
-            );
-
-            const tipoConcepto = concepto?.type_concept;
-
-            const esEntrada = tipoConcepto === "IN";
-
-            const tipo = esEntrada ? "Entrada" : "Salida";
-
-            const claseTipo = esEntrada
-                ? "text-success fw-semibold"
-                : "text-danger fw-semibold";
-
-            const nombreConcepto = concepto
-                ? concepto.name_concept
-                : "Concepto no encontrado";
-
-            const descripcion = movimiento.description ||
-                concepto?.description ||
-                "Sin descripción";
+        movimientos.forEach(movimiento => {
 
             const valor = Number(movimiento.amount) || 0;
 
-            const fila = document.createElement("tr");
-
-            fila.append(
-                crearCeldaMovimiento(
-                    formatoFechaEconomia(movimiento.date_accounting)
-                ),
-                crearCeldaMovimiento(nombreConcepto),
-                crearCeldaMovimiento(descripcion),
-                crearCeldaMovimiento(tipo, claseTipo),
-                crearCeldaMovimiento(formatoCOPEconomia(valor))
-            );
-
-            tablaMovimientosEconomia.appendChild(fila);
-
+            if (movimiento.type_concept === "IN") {
+                ingresos += valor;
+            } else if (movimiento.type_concept === "OUT") {
+                gastos += valor;
+            }
         });
 
-    }
-
-
-    /* CARGAR MOVIMIENTOS ECONÓMICOS */
-
-    function cargarMovimientosEconomia() {
-
-        let mesSeleccionado = mesMovimientosEconomia?.value;
-
-        // Si el selector está vacío, usar el último mes registrado.
-
-        if (!mesSeleccionado) {
-
-            mesSeleccionado = obtenerUltimoMesRegistrado();
-
-            // Si todavía no existen movimientos, usar el mes actual.
-
-            if (!mesSeleccionado) {
-
-                const hoy = new Date();
-
-                mesSeleccionado = [
-                    hoy.getFullYear(),
-                    String(hoy.getMonth() + 1).padStart(2, "0")
-                ].join("-");
-
-            }
-
-            if (mesMovimientosEconomia) {
-                mesMovimientosEconomia.value = mesSeleccionado;
-            }
-
+        if (totalIngresosMes) {
+            totalIngresosMes.textContent =
+                formatoCOPEconomia(ingresos);
         }
 
-
-        const movimientos = obtenerMovimientosDelMes(mesSeleccionado);
-
-        mostrarResumenEconomico(movimientos);
-
-        mostrarTablaEconomia(movimientos);
-
-    }
-
-
-    /* EVENTOS */
-
-    if (btnBuscarMovimientosEconomia) {
-
-        btnBuscarMovimientosEconomia.addEventListener(
-            "click",
-            cargarMovimientosEconomia
-        );
-
-    }
-
-
-    /* INICIALIZAR */
-
-    cargarMovimientosEconomia();
-
-
-    /* FUNCIÓN GLOBAL PARA ACTUALIZAR */
-
-    window.actualizarMovimientosEconomia = function (mes = null) {
-
-        if (mes && mesMovimientosEconomia) {
-            mesMovimientosEconomia.value = mes;
+        if (totalGastosMes) {
+            totalGastosMes.textContent =
+                formatoCOPEconomia(gastos);
         }
 
-        cargarMovimientosEconomia();
+        if (balanceMes) {
+            balanceMes.textContent =
+                formatoCOPEconomia(ingresos - gastos);
+        }
+    }
 
-    };
+    function renderizarTablaMovimientos(movimientos) {
 
-});
+        if (!tablaMovimientos) return;
 
+        if (!movimientos.length) {
 
+            tablaMovimientos.innerHTML = `
+                <tr>
+                    <td colspan="5" class="text-center textSecondary">
+                        No hay movimientos registrados para este mes.
+                    </td>
+                </tr>
+            `;
 
-/* =========================================================
-   2. REGISTRO DE MOVIMIENTOS
-========================================================= */
+            return;
+        }
 
-document.addEventListener("DOMContentLoaded", function () {
+        tablaMovimientos.innerHTML = movimientos.map(movimiento => {
 
-    /* ELEMENTOS HTML */
+            const tipo = movimiento.type_concept;
+            const color = obtenerColorTipo(tipo);
 
-    const formMovimientoEconomico = document.getElementById(
+            return `
+                <tr>
+                    <td>
+                        ${formatoFechaEconomia(movimiento.date_accounting)}
+                    </td>
+
+                    <td>
+                        ${escaparHTML(movimiento.name_concept)}
+                    </td>
+
+                    <td>
+                        ${escaparHTML(movimiento.description || "Sin descripción")}
+                    </td>
+
+                    <td>
+                        <span class="badge bg-${color}">
+                            ${obtenerTipoTexto(tipo)}
+                        </span>
+                    </td>
+
+                    <td class="fw-semibold">
+                        ${formatoCOPEconomia(movimiento.amount)}
+                    </td>
+                </tr>
+            `;
+
+        }).join("");
+    }
+
+    async function actualizarMovimientosEconomia(mes = null) {
+
+        try {
+
+            const mesSeleccionado =
+                mes || mesMovimientos?.value || obtenerMesActual();
+
+            if (mesMovimientos) {
+                mesMovimientos.value = mesSeleccionado;
+            }
+
+            movimientosEconomia = await cargarMovimientosDesdeAPI(
+                mesSeleccionado
+            );
+
+            actualizarResumenMensual(movimientosEconomia);
+
+            renderizarTablaMovimientos(movimientosEconomia);
+
+        } catch (error) {
+
+            console.error("Error al consultar movimientos:", error);
+
+            if (tablaMovimientos) {
+                tablaMovimientos.innerHTML = `
+                    <tr>
+                        <td colspan="5" class="text-center text-danger">
+                            ${escaparHTML(error.message)}
+                        </td>
+                    </tr>
+                `;
+            }
+
+            mostrarMensaje(error.message, "danger");
+        }
+    }
+
+    if (btnBuscarMovimientos) {
+        btnBuscarMovimientos.addEventListener("click", () => {
+
+            if (!mesMovimientos?.value) {
+                mostrarMensaje("Selecciona un mes para consultar.");
+                return;
+            }
+
+            actualizarMovimientosEconomia(mesMovimientos.value);
+        });
+    }
+
+    window.actualizarMovimientosEconomia =
+        actualizarMovimientosEconomia;
+
+    // =====================================================
+    // 4. REGISTRO DE MOVIMIENTOS
+    // =====================================================
+
+    const formNuevoMovimiento = document.getElementById(
         "formNuevoMovimientoEconomico"
     );
 
-    const conceptoMovimiento = document.getElementById(
+    const selectConceptoMovimiento = document.getElementById(
         "conceptoMovimientoEconomico"
     );
 
@@ -377,706 +361,265 @@ document.addEventListener("DOMContentLoaded", function () {
         "modalAddReMovEc"
     );
 
+    function obtenerTipoMovimientoSeleccionado() {
 
-    /* VALIDAR ELEMENTOS */
-
-    if (
-        !formMovimientoEconomico ||
-        !conceptoMovimiento ||
-        !fechaMovimiento ||
-        !valorMovimiento ||
-        !modalMovimiento
-    ) {
-        console.error("No se encontraron los elementos del formulario de movimientos.");
-        return;
-    }
-
-
-    /* OBTENER TIPO DE MOVIMIENTO */
-
-    function obtenerTipoMovimiento() {
-
-        const seleccionado = document.querySelector(
+        return document.querySelector(
             'input[name="tipoMovimientoEconomico"]:checked'
-        );
-
-        return seleccionado ? seleccionado.value : "IN";
-
+        )?.value || "IN";
     }
-
-
-    /* CARGAR CONCEPTOS SEGÚN EL TIPO */
 
     function cargarConceptosMovimiento() {
 
-        const tipo = obtenerTipoMovimiento();
+        if (!selectConceptoMovimiento) return;
 
-        conceptoMovimiento.innerHTML = "";
+        const tipo = obtenerTipoMovimientoSeleccionado();
 
-        const opcionInicial = document.createElement("option");
-
-        opcionInicial.value = "";
-        opcionInicial.textContent = "Seleccionar concepto";
-
-        conceptoMovimiento.appendChild(opcionInicial);
-
-
-        // Solo mostrar conceptos activos del tipo seleccionado.
-
-        const conceptos = CONCEPT_DETAILS.filter(concepto =>
-            concepto.type_concept === tipo &&
-            (concepto.status_concept ?? "AC") === "AC"
+        const conceptosActivos = conceptosEconomia.filter(concepto =>
+            concepto.status_concept === "AC" &&
+            concepto.type_concept === tipo
         );
 
+        selectConceptoMovimiento.innerHTML = `
+            <option value="">Seleccionar concepto</option>
+            ${conceptosActivos.map(concepto => `
+                <option value="${concepto.id_concept}">
+                    ${escaparHTML(concepto.name_concept)}
+                </option>
+            `).join("")}
+        `;
 
-        conceptos.forEach(concepto => {
-
-            const opcion = document.createElement("option");
-
-            opcion.value = concepto.id_concept;
-            opcion.textContent = concepto.name_concept;
-
-            conceptoMovimiento.appendChild(opcion);
-
-        });
-
+        if (!conceptosActivos.length) {
+            selectConceptoMovimiento.innerHTML = `
+                <option value="">
+                    No hay conceptos activos para este tipo
+                </option>
+            `;
+        }
     }
 
+    document.querySelectorAll(
+        'input[name="tipoMovimientoEconomico"]'
+    ).forEach(radio => {
 
-    /* ESTABLECER FECHA ACTUAL */
+        radio.addEventListener("change", cargarConceptosMovimiento);
 
-    function establecerFechaActual() {
+    });
 
-        const hoy = new Date();
-
-        const fechaLocal = new Date(
-            hoy.getTime() - hoy.getTimezoneOffset() * 60000
-        )
-            .toISOString()
-            .split("T")[0];
-
-        fechaMovimiento.value = fechaLocal;
-
+    if (fechaMovimiento) {
+        fechaMovimiento.value = obtenerFechaLocal();
     }
 
-
-    /* GENERAR IDENTIFICADOR */
-
-    function generarIdMovimiento() {
-
-        if (ACCOUNTINGS.length === 0) {
-            return 1;
-        }
-
-        return Math.max(
-            ...ACCOUNTINGS.map(movimiento =>
-                Number(movimiento.id_accounting) || 0
-            )
-        ) + 1;
-
-    }
-
-
-    /* REGISTRAR MOVIMIENTO */
-
-    function registrarMovimientoEconomico(e) {
-
-        e.preventDefault();
-
-        const tipo = obtenerTipoMovimiento();
-
-        const idConcepto = Number(conceptoMovimiento.value);
-
-        const fecha = fechaMovimiento.value;
-
-        const valor = Number(valorMovimiento.value);
-
-        const descripcion = descripcionMovimiento
-            ? descripcionMovimiento.value.trim()
-            : "";
-
-
-        /* VALIDAR CONCEPTO */
-
-        const concepto = CONCEPT_DETAILS.find(detalle =>
-            Number(detalle.id_concept) === idConcepto &&
-            detalle.type_concept === tipo &&
-            (detalle.status_concept ?? "AC") === "AC"
-        );
-
-        if (!concepto) {
-
-            alert("Selecciona un concepto válido y activo.");
-
-            return;
-
-        }
-
-
-        /* VALIDAR FECHA */
-
-        if (
-            !fecha ||
-            !/^\d{4}-\d{2}-\d{2}$/.test(fecha) ||
-            Number.isNaN(Date.parse(`${fecha}T00:00:00`))
-        ) {
-
-            alert("Selecciona una fecha válida.");
-
-            return;
-
-        }
-
-
-        /* VALIDAR VALOR */
-
-        if (!Number.isFinite(valor) || valor <= 0) {
-
-            alert("El valor debe ser mayor que cero.");
-
-            return;
-
-        }
-
-
-        /* VALIDAR DESCRIPCIÓN */
-
-        if (descripcion.length > 250) {
-
-            alert("La descripción no puede superar los 250 caracteres.");
-
-            return;
-
-        }
-
-
-        /* CREAR REGISTRO */
-
-        const nuevoMovimiento = {
-
-            id_accounting: generarIdMovimiento(),
-
-            id_concept: idConcepto,
-
-            id_user: USERS?.[0]?.id ?? 1,
-
-            date_accounting: fecha,
-
-            amount: valor,
-
-            description: descripcion
-
-        };
-
-
-        /* GUARDAR EN EL ARREGLO */
-
-        ACCOUNTINGS.push(nuevoMovimiento);
-
-
-        /* ACTUALIZAR TABLA Y TARJETAS */
-
-        if (typeof window.actualizarMovimientosEconomia === "function") {
-
-            window.actualizarMovimientosEconomia(fecha.substring(0, 7));
-
-        }
-
-        if (typeof window.actualizarEstadisticasEconomia === "function") {
-
-            window.actualizarEstadisticasEconomia();
-
-        }
-
-
-        /* LIMPIAR FORMULARIO */
-
-        formMovimientoEconomico.reset();
-
-        const radioEntrada = document.getElementById("ReMovEntrada");
-
-        if (radioEntrada) {
-            radioEntrada.checked = true;
-        }
-
-        cargarConceptosMovimiento();
-
-        establecerFechaActual();
-
-
-        /* CERRAR MODAL */
-
-        const instanciaModal = bootstrap.Modal.getInstance(modalMovimiento);
-
-        if (instanciaModal) {
-            instanciaModal.hide();
-        }
-
-
-        alert("Movimiento registrado correctamente.");
-
-    }
-
-
-    /* EVENTOS */
-
-    document
-        .querySelectorAll('input[name="tipoMovimientoEconomico"]')
-        .forEach(radio => {
-
-            radio.addEventListener(
-                "change",
-                cargarConceptosMovimiento
-            );
-
-        });
-
-
-    formMovimientoEconomico.addEventListener(
-        "submit",
-        registrarMovimientoEconomico
-    );
-
-
-    /* INICIALIZAR */
-
-    cargarConceptosMovimiento();
-
-    establecerFechaActual();
-
-});
-
-
-
-/* =========================================================
-   3. ESTADÍSTICAS
-========================================================= */
-
-document.addEventListener("DOMContentLoaded", function () {
-
-    /* ELEMENTOS HTML */
-
-    const selectAnio = document.getElementById("anioEstadisticasEc");
-
-    const btnBuscar = document.getElementById("btnBuscarEstadisticasEc");
-
-    const tablaEstadisticas = document.getElementById("tablaEstadisticasEc");
-
-    const contenedorGrafico = document.querySelector("#estEco");
-
-    const totalIngresosAnio = document.getElementById("totalIngresosAnio");
-
-    const totalGastosAnio = document.getElementById("totalGastosAnio");
-
-    const balanceAnio = document.getElementById("balanceAnio");
-
-
-    /* VALIDAR ELEMENTOS */
-
-    if (
-        !selectAnio ||
-        !btnBuscar ||
-        !tablaEstadisticas ||
-        !contenedorGrafico
-    ) {
-        console.error("No se encontraron los elementos de estadísticas de Economía.");
-        return;
-    }
-
-
-    /* VARIABLES */
-
-    let graficoEconomia = null;
-
-    const meses = [
-        "Ene", "Feb", "Mar", "Abr",
-        "May", "Jun", "Jul", "Ago",
-        "Sep", "Oct", "Nov", "Dic"
-    ];
-
-
-    /* FORMATO DE MONEDA */
-
-    function formatoCOPEstadisticas(valor) {
-
-        return new Intl.NumberFormat("es-CO", {
-            style: "currency",
-            currency: "COP",
-            maximumFractionDigits: 0
-        }).format(Number(valor) || 0);
-
-    }
-
-
-    /* OBTENER CONCEPTO */
-
-    function obtenerConcepto(idConcepto) {
-
-        return CONCEPT_DETAILS.find(concepto =>
-            Number(concepto.id_concept) === Number(idConcepto)
-        );
-
-    }
-
-
-    /* CARGAR AÑOS DISPONIBLES */
-
-    function cargarAnios() {
-
-        const anioAnterior = selectAnio.value;
-
-        selectAnio.innerHTML = "";
-
-        if (ACCOUNTINGS.length === 0) {
-
-            const opcion = document.createElement("option");
-
-            opcion.value = "";
-            opcion.textContent = "Sin registros";
-
-            selectAnio.appendChild(opcion);
-
-            return;
-
-        }
-
-
-        const anios = [
-            ...new Set(
-                ACCOUNTINGS
-                    .filter(movimiento => movimiento.date_accounting)
-                    .map(movimiento =>
-                        movimiento.date_accounting.substring(0, 4)
-                    )
-            )
-        ].sort((a, b) => Number(b) - Number(a));
-
-
-        anios.forEach(anio => {
-
-            const opcion = document.createElement("option");
-
-            opcion.value = anio;
-            opcion.textContent = anio;
-
-            selectAnio.appendChild(opcion);
-
-        });
-
-
-        // Mantener el año seleccionado si sigue existiendo.
-
-        if (anios.includes(anioAnterior)) {
-
-            selectAnio.value = anioAnterior;
-
-        } else {
-
-            selectAnio.value = anios[0];
-
-        }
-
-    }
-
-
-    /* OBTENER MOVIMIENTOS DEL AÑO */
-
-    function obtenerMovimientosAnio(anio) {
-
-        return ACCOUNTINGS.filter(movimiento =>
-            movimiento.date_accounting &&
-            movimiento.date_accounting.substring(0, 4) === anio
-        );
-
-    }
-
-
-    /* AGRUPAR TOTALES POR CONCEPTO */
-
-    function calcularTotalesConceptos(movimientos) {
-
-        const agrupados = {};
-
-        movimientos.forEach(movimiento => {
-
-            const concepto = obtenerConcepto(movimiento.id_concept);
-
-            if (!concepto) return;
-
-            const id = movimiento.id_concept;
-
-            if (!agrupados[id]) {
-
-                agrupados[id] = {
-
-                    nombre: concepto.name_concept,
-
-                    tipo: concepto.type_concept,
-
-                    total: 0
-
+    if (formNuevoMovimiento) {
+
+        formNuevoMovimiento.addEventListener("submit", async function (evento) {
+
+            evento.preventDefault();
+
+            try {
+
+                const idConcepto = Number(selectConceptoMovimiento?.value);
+                const fecha = fechaMovimiento?.value;
+                const monto = Number(valorMovimiento?.value);
+                const descripcion = descripcionMovimiento?.value.trim() || null;
+
+                const concepto = obtenerConceptoPorId(idConcepto);
+
+                if (!concepto || concepto.status_concept !== "AC") {
+                    mostrarMensaje("Selecciona un concepto activo.");
+                    return;
+                }
+
+                if (concepto.type_concept !== obtenerTipoMovimientoSeleccionado()) {
+                    mostrarMensaje("El concepto no corresponde al tipo de movimiento seleccionado.");
+                    return;
+                }
+
+                if (!fecha) {
+                    mostrarMensaje("La fecha del movimiento es obligatoria.");
+                    return;
+                }
+
+                if (!Number.isFinite(monto) || monto <= 0) {
+                    mostrarMensaje("El valor debe ser mayor que cero.");
+                    return;
+                }
+
+                if (descripcion.length > 250) {
+                    mostrarMensaje("La descripción no puede superar los 250 caracteres.");
+                    return;
+                }
+
+                const datosMovimiento = {
+                    id_concept: idConcepto,
+                    date_accounting: fecha,
+                    amount: monto,
+                    description: descripcion
                 };
 
+                const respuesta = await consultarAPI("/movimientos", {
+                    method: "POST",
+                    body: JSON.stringify(datosMovimiento)
+                });
+
+                mostrarMensaje(
+                    respuesta.mensaje || "Movimiento registrado correctamente."
+                );
+
+                formNuevoMovimiento.reset();
+
+                const entrada = document.getElementById("ReMovEntrada");
+
+                if (entrada) entrada.checked = true;
+
+                if (fechaMovimiento) {
+                    fechaMovimiento.value = obtenerFechaLocal();
+                }
+
+                cargarConceptosMovimiento();
+
+                const instanciaModal = bootstrap.Modal.getInstance(
+                    modalMovimiento
+                );
+
+                instanciaModal?.hide();
+
+                await refrescarDatosEconomia();
+
+            } catch (error) {
+
+                console.error("Error al registrar movimiento:", error);
+
+                mostrarMensaje(error.message, "danger");
             }
 
-            agrupados[id].total += Number(movimiento.amount) || 0;
-
         });
-
-        return Object.values(agrupados);
-
     }
 
+    // =====================================================
+    // 5. ESTADÍSTICAS ANUALES
+    // =====================================================
 
-    /* MOSTRAR TABLA */
+    const anioEstadisticas = document.getElementById(
+        "anioEstadisticasEc"
+    );
 
-    function mostrarTablaEstadisticas(movimientos) {
+    const btnBuscarEstadisticas = document.getElementById(
+        "btnBuscarEstadisticasEc"
+    );
 
-        tablaEstadisticas.innerHTML = "";
+    const tablaEstadisticas = document.getElementById(
+        "tablaEstadisticasEc"
+    );
 
-        const totales = calcularTotalesConceptos(movimientos);
+    const totalIngresosAnio = document.getElementById(
+        "totalIngresosAnio"
+    );
 
+    const totalGastosAnio = document.getElementById(
+        "totalGastosAnio"
+    );
 
-        if (totales.length === 0) {
+    const balanceAnio = document.getElementById(
+        "balanceAnio"
+    );
 
-            const fila = document.createElement("tr");
+    function cargarAniosEstadisticas(movimientos) {
 
-            const celda = document.createElement("td");
+        if (!anioEstadisticas) return;
 
-            celda.colSpan = 3;
-            celda.className = "text-center textSecondary fw-semibold";
-            celda.textContent = "No hay movimientos registrados para este año.";
+        const anios = [...new Set(
+            movimientos
+                .map(movimiento =>
+                    String(movimiento.date_accounting).substring(0, 4)
+                )
+                .filter(anio => /^\d{4}$/.test(anio))
+        )];
 
-            fila.appendChild(celda);
+        const anioActual = String(new Date().getFullYear());
 
-            tablaEstadisticas.appendChild(fila);
+        if (!anios.includes(anioActual)) {
+            anios.push(anioActual);
+        }
+
+        anios.sort((a, b) => Number(b) - Number(a));
+
+        anioEstadisticas.innerHTML = anios.map(anio => `
+            <option value="${anio}">${anio}</option>
+        `).join("");
+
+        if (anios.length) {
+            anioEstadisticas.value = anios[0];
+        }
+    }
+
+    function renderizarTablaEstadisticas(conceptos) {
+
+        if (!tablaEstadisticas) return;
+
+        if (!conceptos.length) {
+
+            tablaEstadisticas.innerHTML = `
+                <tr>
+                    <td colspan="3" class="text-center textSecondary">
+                        No hay movimientos registrados para este año.
+                    </td>
+                </tr>
+            `;
 
             return;
-
         }
 
+        tablaEstadisticas.innerHTML = conceptos.map(concepto => {
 
-        // Ordenar por tipo y luego por nombre.
+            const tipo = concepto.type_concept;
 
-        totales.sort((a, b) => {
+            return `
+                <tr>
+                    <td>${escaparHTML(concepto.name_concept)}</td>
 
-            if (a.tipo !== b.tipo) {
-                return a.tipo.localeCompare(b.tipo);
-            }
+                    <td>
+                        <span class="badge bg-${obtenerColorTipo(tipo)}">
+                            ${obtenerTipoTexto(tipo)}
+                        </span>
+                    </td>
 
-            return a.nombre.localeCompare(b.nombre);
+                    <td class="fw-semibold">
+                        ${formatoCOPEconomia(concepto.total)}
+                    </td>
+                </tr>
+            `;
 
-        });
-
-
-        totales.forEach(concepto => {
-
-            const esEntrada = concepto.tipo === "IN";
-
-            const textoTipo = esEntrada ? "Entrada" : "Salida";
-
-            const claseTipo = esEntrada
-                ? "text-success fw-semibold"
-                : "text-danger fw-semibold";
-
-
-            const fila = document.createElement("tr");
-
-
-            const celdaNombre = document.createElement("td");
-            const textoNombre = document.createElement("h6");
-
-            textoNombre.className = "textSecondary fw-semibold";
-            textoNombre.textContent = concepto.nombre;
-
-            celdaNombre.appendChild(textoNombre);
-
-
-            const celdaTipo = document.createElement("td");
-            const textoTipoElemento = document.createElement("h6");
-
-            textoTipoElemento.className = claseTipo;
-            textoTipoElemento.textContent = textoTipo;
-
-            celdaTipo.appendChild(textoTipoElemento);
-
-
-            const celdaTotal = document.createElement("td");
-            const textoTotal = document.createElement("h6");
-
-            textoTotal.className = "textSecondary fw-semibold";
-            textoTotal.textContent = formatoCOPEstadisticas(concepto.total);
-
-            celdaTotal.appendChild(textoTotal);
-
-
-            fila.append(
-                celdaNombre,
-                celdaTipo,
-                celdaTotal
-            );
-
-            tablaEstadisticas.appendChild(fila);
-
-        });
-
+        }).join("");
     }
 
+    function renderizarGraficaEconomia(meses) {
 
-    /* CALCULAR INGRESOS Y GASTOS DEL AÑO */
+        const contenedor = document.querySelector("#estEco");
 
-    function calcularResumenAnual(movimientos) {
-
-        let ingresos = 0;
-        let gastos = 0;
-
-        movimientos.forEach(movimiento => {
-
-            const concepto = obtenerConcepto(movimiento.id_concept);
-
-            if (!concepto) return;
-
-            const valor = Number(movimiento.amount) || 0;
-
-            if (concepto.type_concept === "IN") {
-
-                ingresos += valor;
-
-            } else if (concepto.type_concept === "OUT") {
-
-                gastos += valor;
-
-            }
-
-        });
-
-        return {
-            ingresos,
-            gastos,
-            balance: ingresos - gastos
-        };
-
-    }
-
-
-    /* MOSTRAR RESUMEN ANUAL */
-
-    function mostrarResumenAnual(movimientos) {
-
-        const resumen = calcularResumenAnual(movimientos);
-
-        if (totalIngresosAnio) {
-            totalIngresosAnio.textContent =
-                formatoCOPEstadisticas(resumen.ingresos);
+        if (!contenedor || typeof ApexCharts === "undefined") {
+            return;
         }
 
-        if (totalGastosAnio) {
-            totalGastosAnio.textContent =
-                formatoCOPEstadisticas(resumen.gastos);
-        }
-
-        if (balanceAnio) {
-            balanceAnio.textContent =
-                formatoCOPEstadisticas(resumen.balance);
-        }
-
-    }
-
-
-    /* CALCULAR INGRESOS Y GASTOS POR MES */
-
-    function calcularTotalesMensuales(movimientos) {
+        const nombresMeses = [
+            "Enero", "Febrero", "Marzo", "Abril",
+            "Mayo", "Junio", "Julio", "Agosto",
+            "Septiembre", "Octubre", "Noviembre", "Diciembre"
+        ];
 
         const ingresos = Array(12).fill(0);
-
         const gastos = Array(12).fill(0);
 
+        meses.forEach(item => {
 
-        movimientos.forEach(movimiento => {
+            const posicion = Number(item.mes) - 1;
 
-            const mes = Number(
-                movimiento.date_accounting.substring(5, 7)
-            ) - 1;
-
-            if (mes < 0 || mes > 11) return;
-
-            const concepto = obtenerConcepto(movimiento.id_concept);
-
-            if (!concepto) return;
-
-            const valor = Number(movimiento.amount) || 0;
-
-            if (concepto.type_concept === "IN") {
-
-                ingresos[mes] += valor;
-
-            } else if (concepto.type_concept === "OUT") {
-
-                gastos[mes] += valor;
-
+            if (posicion >= 0 && posicion < 12) {
+                ingresos[posicion] = Number(item.ingresos) || 0;
+                gastos[posicion] = Number(item.gastos) || 0;
             }
-
         });
 
-
-        return {
-            ingresos,
-            gastos
-        };
-
-    }
-
-
-    /* CREAR / ACTUALIZAR GRÁFICO */
-
-    function actualizarGrafico(movimientos) {
-
-        if (typeof ApexCharts === "undefined") {
-
-            console.error("ApexCharts no está disponible.");
-
-            return;
-
-        }
-
-
-        const totales = calcularTotalesMensuales(movimientos);
-
-
-        // Mostrar únicamente los meses que tienen movimientos.
-
-        const indicesMeses = meses
-            .map((mes, indice) => indice)
-            .filter(indice =>
-                totales.ingresos[indice] > 0 ||
-                totales.gastos[indice] > 0
-            );
-
-
-        const categorias = indicesMeses.map(indice => meses[indice]);
-
-        const datosIngresos = indicesMeses.map(indice =>
-            totales.ingresos[indice]
-        );
-
-        const datosGastos = indicesMeses.map(indice =>
-            totales.gastos[indice]
-        );
-
-
         const opciones = {
-
-            series: [
-                {
-                    name: "Gastos",
-                    data: datosGastos
-                },
-                {
-                    name: "Ingresos",
-                    data: datosIngresos
-                }
-            ],
-
             chart: {
                 type: "bar",
                 height: 350,
@@ -1085,12 +628,24 @@ document.addEventListener("DOMContentLoaded", function () {
                 }
             },
 
-            plotOptions: {
-                bar: {
-                    horizontal: false,
-                    columnWidth: "55%",
-                    borderRadius: 5,
-                    borderRadiusApplication: "end"
+            series: [
+                {
+                    name: "Ingresos",
+                    data: ingresos
+                },
+                {
+                    name: "Gastos",
+                    data: gastos
+                }
+            ],
+
+            xaxis: {
+                categories: nombresMeses
+            },
+
+            yaxis: {
+                labels: {
+                    formatter: valor => formatoCOPEconomia(valor)
                 }
             },
 
@@ -1098,158 +653,100 @@ document.addEventListener("DOMContentLoaded", function () {
                 enabled: false
             },
 
-            stroke: {
-                show: true,
-                width: 2,
-                colors: ["transparent"]
-            },
-
-            xaxis: {
-                categories: categorias
-            },
-
-            yaxis: {
-                title: {
-                    text: "Valor en COP"
-                },
-
-                labels: {
-                    formatter: function (valor) {
-
-                        return new Intl.NumberFormat("es-CO", {
-                            notation: "compact",
-                            maximumFractionDigits: 1
-                        }).format(valor);
-
-                    }
-                }
-            },
-
-            fill: {
-                opacity: 1
-            },
-
             tooltip: {
                 y: {
-                    formatter: function (valor) {
-                        return formatoCOPEstadisticas(valor);
-                    }
+                    formatter: valor => formatoCOPEconomia(valor)
                 }
+            },
+
+            legend: {
+                position: "top"
             },
 
             noData: {
                 text: "No hay datos disponibles"
             }
-
         };
 
+        if (graficaEconomia) {
+            graficaEconomia.destroy();
+        }
 
-        if (graficoEconomia) {
+        contenedor.innerHTML = "";
 
-            graficoEconomia.updateOptions(opciones);
+        graficaEconomia = new ApexCharts(contenedor, opciones);
 
-        } else {
+        graficaEconomia.render();
+    }
 
-            graficoEconomia = new ApexCharts(
-                contenedorGrafico,
-                opciones
+    async function actualizarEstadisticasEconomia(anio = null) {
+
+        if (!anioEstadisticas) return;
+
+        try {
+
+            const anioSeleccionado =
+                anio || anioEstadisticas.value ||
+                String(new Date().getFullYear());
+
+            anioEstadisticas.value = anioSeleccionado;
+
+            const datos = await consultarAPI(
+                `/estadisticas?anio=${encodeURIComponent(anioSeleccionado)}`
             );
 
-            graficoEconomia.render();
+            const resumen = datos.resumen || {};
 
+            const ingresos = Number(resumen.ingresos) || 0;
+            const gastos = Number(resumen.gastos) || 0;
+            const balance = Number(resumen.balance) || 0;
+
+            if (totalIngresosAnio) {
+                totalIngresosAnio.textContent =
+                    formatoCOPEconomia(ingresos);
+            }
+
+            if (totalGastosAnio) {
+                totalGastosAnio.textContent =
+                    formatoCOPEconomia(gastos);
+            }
+
+            if (balanceAnio) {
+                balanceAnio.textContent =
+                    formatoCOPEconomia(balance);
+            }
+
+            renderizarTablaEstadisticas(datos.conceptos || []);
+
+            renderizarGraficaEconomia(datos.meses || []);
+
+        } catch (error) {
+
+            console.error("Error al consultar estadísticas:", error);
+
+            mostrarMensaje(error.message, "danger");
         }
-
     }
 
+    if (btnBuscarEstadisticas) {
 
-    /* BUSCAR ESTADÍSTICAS POR AÑO */
+        btnBuscarEstadisticas.addEventListener("click", () => {
 
-    function buscarEstadisticas() {
+            if (!anioEstadisticas?.value) {
+                mostrarMensaje("Selecciona un año.");
+                return;
+            }
 
-        const anio = selectAnio.value;
-
-
-        if (!anio) {
-
-            tablaEstadisticas.innerHTML = `
-                <tr>
-                    <td colspan="3"
-                        class="text-center textSecondary fw-semibold">
-                        No hay años disponibles.
-                    </td>
-                </tr>
-            `;
-
-            mostrarResumenAnual([]);
-
-            actualizarGrafico([]);
-
-            return;
-
-        }
-
-
-        const movimientos = obtenerMovimientosAnio(anio);
-
-        mostrarTablaEstadisticas(movimientos);
-
-        mostrarResumenAnual(movimientos);
-
-        actualizarGrafico(movimientos);
-
+            actualizarEstadisticasEconomia(anioEstadisticas.value);
+        });
     }
 
+    window.actualizarEstadisticasEconomia =
+        actualizarEstadisticasEconomia;
 
-    /* EVENTOS */
-
-    btnBuscar.addEventListener("click", buscarEstadisticas);
-
-
-    /* INICIALIZAR */
-
-    cargarAnios();
-
-    buscarEstadisticas();
-
-
-    /* ACTUALIZAR DESDE OTROS MÓDULOS */
-
-    window.actualizarEstadisticasEconomia = function () {
-
-        const anioActual = selectAnio.value;
-
-        cargarAnios();
-
-
-        // Mantener el año seleccionado si todavía existe.
-
-        if (
-            anioActual &&
-            [...selectAnio.options].some(opcion =>
-                opcion.value === anioActual
-            )
-        ) {
-
-            selectAnio.value = anioActual;
-
-        }
-
-
-        buscarEstadisticas();
-
-    };
-
-});
-
-
-
-/* =========================================================
-   4. REGISTRO DE CONCEPTOS
-========================================================= */
-
-document.addEventListener("DOMContentLoaded", function () {
-
-    /* ELEMENTOS HTML */
+    // =====================================================
+    // 6. REGISTRO Y ADMINISTRACIÓN DE CONCEPTOS
+    // =====================================================
 
     const tablaConceptos = document.getElementById("tablaConceptos");
 
@@ -1259,532 +756,374 @@ document.addEventListener("DOMContentLoaded", function () {
 
     const formEditConcepto = document.getElementById("formEditConcepto");
 
-    const elementoModalAdd = document.getElementById("modalAddConcepto");
+    function renderizarTablaConceptos(filtro = "") {
 
-    const elementoModalEdit = document.getElementById("modalEditConcepto");
+        if (!tablaConceptos) return;
 
+        const texto = filtro.trim().toLowerCase();
 
-    /* VALIDAR ELEMENTOS */
+        const conceptosFiltrados = conceptosEconomia.filter(concepto => {
 
-    if (
-        !tablaConceptos ||
-        !buscarConcepto ||
-        !formAddConcepto ||
-        !formEditConcepto ||
-        !elementoModalAdd ||
-        !elementoModalEdit
-    ) {
-
-        console.error("No se encontraron los elementos HTML del registro de conceptos.");
-
-        return;
-
-    }
-
-
-    /* MODALES BOOTSTRAP */
-
-    const modalAddConcepto = bootstrap.Modal.getOrCreateInstance(
-        elementoModalAdd
-    );
-
-    const modalEditConcepto = bootstrap.Modal.getOrCreateInstance(
-        elementoModalEdit
-    );
-
-
-    /* FUNCIONES AUXILIARES */
-
-    function obtenerTipoConcepto(tipo) {
-
-        return tipo === "IN" ? "Ingreso" : "Egreso";
-
-    }
-
-
-    function obtenerEstadoConcepto(concepto) {
-
-        return (concepto.status_concept ?? "AC") === "AC"
-            ? "Activo"
-            : "Inactivo";
-
-    }
-
-
-    function generarIdConcepto() {
-
-        if (CONCEPT_DETAILS.length === 0) {
-            return 1;
-        }
-
-        return Math.max(
-            ...CONCEPT_DETAILS.map(concepto =>
-                Number(concepto.id_concept) || 0
-            )
-        ) + 1;
-
-    }
-
-
-    function conceptoTieneMovimientos(idConcepto) {
-
-        return ACCOUNTINGS.some(movimiento =>
-            Number(movimiento.id_concept) === Number(idConcepto)
-        );
-
-    }
-
-
-    /* CREAR CELDA DE TABLA */
-
-    function crearCeldaConcepto(texto, clase = "textSecondary fw-semibold") {
-
-        const celda = document.createElement("td");
-
-        const contenido = document.createElement("h6");
-
-        contenido.className = clase;
-        contenido.textContent = texto || "—";
-
-        celda.appendChild(contenido);
-
-        return celda;
-
-    }
-
-
-    /* MOSTRAR CONCEPTOS EN LA TABLA */
-
-    function mostrarConceptos(filtro = "") {
-
-        tablaConceptos.innerHTML = "";
-
-
-        const textoFiltro = filtro.trim().toLowerCase();
-
-
-        const conceptosFiltrados = CONCEPT_DETAILS.filter(concepto => {
-
-            const nombre = (concepto.name_concept || "").toLowerCase();
-
-            const descripcion = (concepto.description || "").toLowerCase();
-
-            return nombre.includes(textoFiltro) ||
-                descripcion.includes(textoFiltro);
-
+            return (
+                String(concepto.name_concept || "").toLowerCase().includes(texto) ||
+                String(concepto.description || "").toLowerCase().includes(texto) ||
+                obtenerTipoTexto(concepto.type_concept).toLowerCase().includes(texto)
+            );
         });
 
+        if (!conceptosFiltrados.length) {
 
-        if (conceptosFiltrados.length === 0) {
-
-            const fila = document.createElement("tr");
-
-            const celda = document.createElement("td");
-
-            celda.colSpan = 5;
-            celda.className = "text-center textSecondary fw-semibold";
-            celda.textContent = "No se encontraron conceptos.";
-
-            fila.appendChild(celda);
-
-            tablaConceptos.appendChild(fila);
+            tablaConceptos.innerHTML = `
+                <tr>
+                    <td colspan="5" class="text-center textSecondary">
+                        No se encontraron conceptos.
+                    </td>
+                </tr>
+            `;
 
             return;
-
         }
 
+        tablaConceptos.innerHTML = conceptosFiltrados.map(concepto => {
 
-        conceptosFiltrados.forEach(concepto => {
+            const estadoActivo = concepto.status_concept === "AC";
 
-            const fila = document.createElement("tr");
+            return `
+                <tr>
+                    <td>
+                        ${escaparHTML(concepto.name_concept)}
+                    </td>
 
+                    <td>
+                        ${obtenerTipoTexto(concepto.type_concept)}
+                    </td>
 
-            // Nombre.
+                    <td>
+                        ${escaparHTML(concepto.description || "Sin descripción")}
+                    </td>
 
-            const celdaNombre = crearCeldaConcepto(
-                concepto.name_concept
-            );
+                    <td>
+                        <span class="badge ${estadoActivo ? "bg-success" : "bg-secondary"}">
+                            ${estadoActivo ? "Activo" : "Inactivo"}
+                        </span>
+                    </td>
 
+                    <td>
+                        <button
+                            type="button"
+                            class="btn btn-sm btn-outline-primary"
+                            data-editar-concepto="${concepto.id_concept}"
+                            title="Editar concepto">
 
-            // Descripción.
+                            <i class="bi bi-pencil-square"></i>
+                        </button>
+                    </td>
+                </tr>
+            `;
 
-            const celdaDescripcion = crearCeldaConcepto(
-                concepto.description || "Sin descripción"
-            );
+        }).join("");
+    }
 
+    if (buscarConcepto) {
 
-            // Tipo.
+        buscarConcepto.addEventListener("input", () => {
+            renderizarTablaConceptos(buscarConcepto.value);
+        });
+    }
 
-            const esIngreso = concepto.type_concept === "IN";
+    // -----------------------------------------------------
+    // AGREGAR CONCEPTO
+    // -----------------------------------------------------
 
-            const celdaTipo = crearCeldaConcepto(
-                obtenerTipoConcepto(concepto.type_concept),
-                esIngreso
-                    ? "text-success fw-semibold"
-                    : "text-danger fw-semibold"
-            );
+    if (formAddConcepto) {
 
+        formAddConcepto.addEventListener("submit", async function (evento) {
 
-            // Estado.
+            evento.preventDefault();
 
-            const celdaEstado = crearCeldaConcepto(
-                obtenerEstadoConcepto(concepto)
-            );
+            try {
 
+                const nombre = document.getElementById(
+                    "nombreNuevoConcepto"
+                )?.value.trim();
 
-            // Acciones.
+                const tipo = document.getElementById(
+                    "tipoNuevoConcepto"
+                )?.value;
 
-            const celdaAcciones = document.createElement("td");
+                const descripcion = document.getElementById(
+                    "descripcionNuevoConcepto"
+                )?.value.trim() || null;
 
-            const botonEditar = document.createElement("button");
+                if (!nombre) {
+                    mostrarMensaje("El nombre del concepto es obligatorio.");
+                    return;
+                }
 
-            botonEditar.type = "button";
-            botonEditar.className = "btn btn-link p-1";
-            botonEditar.innerHTML = '<i class="bi bi-pencil-square"></i>';
-            botonEditar.title = "Actualizar concepto";
+                if (!tipo || !["IN", "OUT"].includes(tipo)) {
+                    mostrarMensaje("Selecciona un tipo de concepto válido.");
+                    return;
+                }
 
-            botonEditar.addEventListener("click", function () {
+                if (nombre.length > 100 || (descripcion && descripcion.length > 250)) {
+                    mostrarMensaje("Revisa la longitud del nombre o la descripción.");
+                    return;
+                }
 
-                abrirEditarConcepto(concepto.id_concept);
+                const respuesta = await consultarAPI("/conceptos", {
+                    method: "POST",
+                    body: JSON.stringify({
+                        name_concept: nombre,
+                        type_concept: tipo,
+                        description: descripcion
+                    })
+                });
 
-            });
+                mostrarMensaje(
+                    respuesta.mensaje || "Concepto registrado correctamente."
+                );
 
-            celdaAcciones.appendChild(botonEditar);
+                formAddConcepto.reset();
 
+                bootstrap.Modal.getInstance(
+                    document.getElementById("modalAddConcepto")
+                )?.hide();
 
-            fila.append(
-                celdaNombre,
-                celdaDescripcion,
-                celdaTipo,
-                celdaEstado,
-                celdaAcciones
-            );
+                await cargarConceptosDesdeAPI();
 
-            tablaConceptos.appendChild(fila);
+                renderizarTablaConceptos(buscarConcepto?.value || "");
+
+                cargarConceptosMovimiento();
+
+            } catch (error) {
+
+                console.error("Error al registrar concepto:", error);
+
+                mostrarMensaje(error.message, "danger");
+            }
 
         });
-
     }
 
+    // -----------------------------------------------------
+    // ABRIR MODAL DE EDICIÓN
+    // -----------------------------------------------------
 
-    /* BUSCADOR EN TIEMPO REAL */
+    if (tablaConceptos) {
 
-    buscarConcepto.addEventListener("input", function () {
+        tablaConceptos.addEventListener("click", function (evento) {
 
-        mostrarConceptos(this.value);
+            const boton = evento.target.closest(
+                "[data-editar-concepto]"
+            );
 
-    });
+            if (!boton) return;
 
+            const id = Number(boton.dataset.editarConcepto);
 
-    /* AGREGAR NUEVO CONCEPTO */
+            const concepto = obtenerConceptoPorId(id);
 
-    formAddConcepto.addEventListener("submit", function (e) {
+            if (!concepto) {
+                mostrarMensaje("No se encontró el concepto seleccionado.");
+                return;
+            }
 
-        e.preventDefault();
+            document.getElementById("idEditConcepto").value =
+                concepto.id_concept;
 
+            document.getElementById("nombreEditConcepto").value =
+                concepto.name_concept;
 
-        // Obtener datos.
+            document.getElementById("tipoEditConcepto").value =
+                concepto.type_concept;
 
-        const nombre = document
-            .getElementById("nombreNuevoConcepto")
-            .value
-            .trim();
+            document.getElementById("descripcionEditConcepto").value =
+                concepto.description || "";
 
-        const tipo = document
-            .getElementById("tipoNuevoConcepto")
-            .value;
+            document.getElementById("estadoEditConcepto").value =
+                concepto.status_concept;
 
-        const descripcion = document
-            .getElementById("descripcionNuevoConcepto")
-            .value
-            .trim();
+            const modal = new bootstrap.Modal(
+                document.getElementById("modalEditConcepto")
+            );
 
-
-        // Validar datos.
-
-        if (!nombre || !["IN", "OUT"].includes(tipo)) {
-
-            alert("Por favor, completa correctamente el nombre y tipo del concepto.");
-
-            return;
-
-        }
-
-
-        if (nombre.length > 100 || descripcion.length > 250) {
-
-            alert("El nombre o la descripción superan la longitud permitida.");
-
-            return;
-
-        }
-
-
-        // Evitar nombres duplicados dentro del mismo tipo.
-
-        const conceptoDuplicado = CONCEPT_DETAILS.some(concepto =>
-
-            concepto.name_concept.toLowerCase() === nombre.toLowerCase() &&
-            concepto.type_concept === tipo
-
-        );
-
-
-        if (conceptoDuplicado) {
-
-            alert("Ya existe un concepto con ese nombre y tipo.");
-
-            return;
-
-        }
-
-
-        /* CREAR OBJETO */
-
-        const nuevoConcepto = {
-
-            id_concept: generarIdConcepto(),
-
-            name_concept: nombre,
-
-            type_concept: tipo,
-
-            description: descripcion,
-
-            status_concept: "AC"
-
-        };
-
-
-        /* AGREGAR AL ARREGLO */
-
-        CONCEPT_DETAILS.push(nuevoConcepto);
-
-
-        /* ACTUALIZAR TABLA */
-
-        mostrarConceptos(buscarConcepto.value);
-
-
-        /* LIMPIAR FORMULARIO */
-
-        formAddConcepto.reset();
-
-
-        /* CERRAR MODAL */
-
-        modalAddConcepto.hide();
-
-    });
-
-
-    /* ABRIR MODAL DE ACTUALIZACIÓN */
-
-    function abrirEditarConcepto(idConcepto) {
-
-        const concepto = CONCEPT_DETAILS.find(item =>
-            Number(item.id_concept) === Number(idConcepto)
-        );
-
-
-        if (!concepto) {
-
-            alert("No se encontró el concepto seleccionado.");
-
-            return;
-
-        }
-
-
-        // Cargar información en el formulario.
-
-        document.getElementById("idEditConcepto").value =
-            concepto.id_concept;
-
-        document.getElementById("nombreEditConcepto").value =
-            concepto.name_concept;
-
-        document.getElementById("tipoEditConcepto").value =
-            concepto.type_concept;
-
-        document.getElementById("descripcionEditConcepto").value =
-            concepto.description || "";
-
-        document.getElementById("estadoEditConcepto").value =
-            concepto.status_concept ?? "AC";
-
-
-        // Si el concepto ya tiene movimientos, no permitir cambiar su tipo.
-
-        const selectorTipo = document.getElementById("tipoEditConcepto");
-
-        const tieneMovimientos = conceptoTieneMovimientos(
-            concepto.id_concept
-        );
-
-        selectorTipo.disabled = tieneMovimientos;
-
-        selectorTipo.title = tieneMovimientos
-            ? "No se puede cambiar el tipo porque este concepto tiene movimientos registrados."
-            : "";
-
-
-        // Mostrar modal.
-
-        modalEditConcepto.show();
-
+            modal.show();
+        });
     }
 
+    // -----------------------------------------------------
+    // ACTUALIZAR CONCEPTO
+    // -----------------------------------------------------
 
-    /* ACTUALIZAR CONCEPTO */
+    if (formEditConcepto) {
 
-    formEditConcepto.addEventListener("submit", function (e) {
+        formEditConcepto.addEventListener("submit", async function (evento) {
 
-        e.preventDefault();
+            evento.preventDefault();
 
+            try {
 
-        // Obtener ID.
+                const id = Number(
+                    document.getElementById("idEditConcepto").value
+                );
 
-        const id = Number(
-            document.getElementById("idEditConcepto").value
+                const nombre = document.getElementById(
+                    "nombreEditConcepto"
+                ).value.trim();
+
+                const tipo = document.getElementById(
+                    "tipoEditConcepto"
+                ).value;
+
+                const estado = document.getElementById(
+                    "estadoEditConcepto"
+                ).value;
+
+                const descripcion = document.getElementById(
+                    "descripcionEditConcepto"
+                ).value.trim() || null;
+
+                if (!id) {
+                    mostrarMensaje("El identificador del concepto no es válido.");
+                    return;
+                }
+
+                if (!nombre) {
+                    mostrarMensaje("El nombre del concepto es obligatorio.");
+                    return;
+                }
+
+                if (!["IN", "OUT"].includes(tipo)) {
+                    mostrarMensaje("Selecciona un tipo válido.");
+                    return;
+                }
+
+                if (!["AC", "IN"].includes(estado)) {
+                    mostrarMensaje("Selecciona un estado válido.");
+                    return;
+                }
+
+                if (nombre.length > 100 || (descripcion && descripcion.length > 250)) {
+                    mostrarMensaje("Revisa la longitud del nombre o la descripción.");
+                    return;
+                }
+
+                const respuesta = await consultarAPI(
+                    `/conceptos/${id}`,
+                    {
+                        method: "PUT",
+                        body: JSON.stringify({
+                            name_concept: nombre,
+                            type_concept: tipo,
+                            description: descripcion,
+                            status_concept: estado
+                        })
+                    }
+                );
+
+                mostrarMensaje(
+                    respuesta.mensaje || "Concepto actualizado correctamente."
+                );
+
+                bootstrap.Modal.getInstance(
+                    document.getElementById("modalEditConcepto")
+                )?.hide();
+
+                await cargarConceptosDesdeAPI();
+
+                renderizarTablaConceptos(buscarConcepto?.value || "");
+
+                cargarConceptosMovimiento();
+
+                // Los movimientos muestran el nombre y tipo actual del concepto.
+                await actualizarMovimientosEconomia();
+
+                await actualizarEstadisticasEconomia();
+
+            } catch (error) {
+
+                console.error("Error al actualizar concepto:", error);
+
+                mostrarMensaje(error.message, "danger");
+            }
+
+        });
+    }
+
+    // =====================================================
+    // 7. REFRESCAR INFORMACIÓN DESPUÉS DE REGISTROS
+    // =====================================================
+
+    async function refrescarDatosEconomia() {
+
+        await cargarConceptosDesdeAPI();
+
+        renderizarTablaConceptos(buscarConcepto?.value || "");
+
+        cargarConceptosMovimiento();
+
+        // Consulta todos los movimientos para identificar el último mes y
+        // los años disponibles en el selector de estadísticas.
+        const todosLosMovimientos = await cargarMovimientosDesdeAPI();
+
+        const mesInicial = mesMovimientos?.value ||
+            obtenerUltimoMesRegistrado(todosLosMovimientos);
+
+        if (mesMovimientos) {
+            mesMovimientos.value = mesInicial;
+        }
+
+        cargarAniosEstadisticas(todosLosMovimientos);
+
+        await actualizarMovimientosEconomia(mesInicial);
+
+        await actualizarEstadisticasEconomia(
+            anioEstadisticas?.value
+        );
+    }
+
+    // =====================================================
+    // 8. INICIALIZACIÓN DEL MÓDULO
+    // =====================================================
+
+    try {
+
+        await cargarConceptosDesdeAPI();
+
+        renderizarTablaConceptos();
+
+        cargarConceptosMovimiento();
+
+        const todosLosMovimientos = await cargarMovimientosDesdeAPI();
+
+        const mesInicial = obtenerUltimoMesRegistrado(
+            todosLosMovimientos
         );
 
+        if (mesMovimientos) {
+            mesMovimientos.value = mesInicial;
+        }
 
-        // Buscar concepto.
+        cargarAniosEstadisticas(todosLosMovimientos);
 
-        const concepto = CONCEPT_DETAILS.find(item =>
-            Number(item.id_concept) === id
+        await actualizarMovimientosEconomia(mesInicial);
+
+        await actualizarEstadisticasEconomia(
+            anioEstadisticas?.value
         );
 
-
-        if (!concepto) {
-
-            alert("No se encontró el concepto.");
-
-            return;
-
+        if (fechaMovimiento) {
+            fechaMovimiento.value = obtenerFechaLocal();
         }
 
+    } catch (error) {
 
-        // Obtener información actualizada.
+        console.error("Error al inicializar Economía:", error);
 
-        const nombre = document
-            .getElementById("nombreEditConcepto")
-            .value
-            .trim();
-
-        const selectorTipo = document.getElementById("tipoEditConcepto");
-
-        const tipo = selectorTipo.value;
-
-        const descripcion = document
-            .getElementById("descripcionEditConcepto")
-            .value
-            .trim();
-
-        const estado = document
-            .getElementById("estadoEditConcepto")
-            .value;
-
-
-        // Validar.
-
-        if (!nombre || !["IN", "OUT"].includes(tipo)) {
-
-            alert("Por favor, completa correctamente el nombre y tipo del concepto.");
-
-            return;
-
-        }
-
-
-        if (
-            !["AC", "IN"].includes(estado) ||
-            nombre.length > 100 ||
-            descripcion.length > 250
-        ) {
-
-            alert("Verifica el estado, nombre y descripción del concepto.");
-
-            return;
-
-        }
-
-
-        // Evitar nombres duplicados dentro del mismo tipo.
-
-        const conceptoDuplicado = CONCEPT_DETAILS.some(item =>
-
-            Number(item.id_concept) !== id &&
-            item.name_concept.toLowerCase() === nombre.toLowerCase() &&
-            item.type_concept === tipo
-
+        mostrarMensaje(
+            `No fue posible cargar el módulo de Economía: ${error.message}`,
+            "danger"
         );
-
-
-        if (conceptoDuplicado) {
-
-            alert("Ya existe otro concepto con ese nombre y tipo.");
-
-            return;
-
-        }
-
-
-        // Proteger el historial de movimientos.
-
-        if (
-            conceptoTieneMovimientos(id) &&
-            tipo !== concepto.type_concept
-        ) {
-
-            alert("No puedes cambiar el tipo de un concepto que ya tiene movimientos registrados.");
-
-            return;
-
-        }
-
-
-        /* ACTUALIZAR OBJETO */
-
-        concepto.name_concept = nombre;
-
-        concepto.type_concept = tipo;
-
-        concepto.description = descripcion;
-
-        concepto.status_concept = estado;
-
-
-        /* ACTUALIZAR TABLA */
-
-        mostrarConceptos(buscarConcepto.value);
-
-
-        /* ACTUALIZAR MOVIMIENTOS Y ESTADÍSTICAS */
-
-        if (typeof window.actualizarMovimientosEconomia === "function") {
-
-            window.actualizarMovimientosEconomia();
-
-        }
-
-        if (typeof window.actualizarEstadisticasEconomia === "function") {
-
-            window.actualizarEstadisticasEconomia();
-
-        }
-
-
-        /* CERRAR MODAL */
-
-        modalEditConcepto.hide();
-
-    });
-
-
-    /* CARGA INICIAL */
-
-    mostrarConceptos();
+    }
 
 });

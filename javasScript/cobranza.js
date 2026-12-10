@@ -1,13 +1,14 @@
 
-/* =====================================================
+/* ==========================================================
    MÓDULO DE COBRANZA
    Deudas, abonos y facturación
-===================================================== */
+   Los datos se consultan desde MySQL mediante la API.
+========================================================== */
 
 document.addEventListener("DOMContentLoaded", function () {
 
     /* =====================================================
-       ELEMENTOS HTML
+       1. ELEMENTOS HTML
     ===================================================== */
 
     const tablaDeudasAbonos = document.getElementById("tablaDeudasAbonos");
@@ -26,7 +27,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
 
     /* =====================================================
-       VALIDAR ELEMENTOS
+       2. VALIDAR ELEMENTOS
     ===================================================== */
 
     if (
@@ -47,15 +48,62 @@ document.addEventListener("DOMContentLoaded", function () {
 
 
     /* =====================================================
-       VARIABLES
+       3. VARIABLES
     ===================================================== */
 
-    let pedidoSeleccionado = null;
-    let facturaAbonoSeleccionada = null;
+    const API_COBRANZA = "http://localhost:3000/api/cobranza";
+
+    let deudas = [];
+    let facturas = [];
+
+    let facturaSeleccionada = null;
 
 
     /* =====================================================
-       FORMATO DE MONEDA
+       4. CONSULTAS A LA API
+    ===================================================== */
+
+    async function consultarAPI(url, opciones = {}) {
+
+        const token = Auth.obtenerToken();
+
+        if (!token) {
+            throw new Error("No se encontró el token de autenticación.");
+        }
+
+        const respuesta = await fetch(url, {
+            ...opciones,
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": `Bearer ${token}`,
+                ...(opciones.headers || {})
+            }
+        });
+
+        const datos = await respuesta.json();
+
+        if (!respuesta.ok) {
+            throw new Error(datos.mensaje || datos.error || "Error al consultar la información.");
+        }
+
+        return datos;
+    }
+
+
+    function obtenerLista(datos) {
+
+        if (Array.isArray(datos)) return datos;
+
+        if (Array.isArray(datos.datos)) return datos.datos;
+
+        if (Array.isArray(datos.resultado)) return datos.resultado;
+
+        return [];
+    }
+
+
+    /* =====================================================
+       5. FORMATO DE MONEDA
     ===================================================== */
 
     function formatoCOP(valor) {
@@ -70,14 +118,14 @@ document.addEventListener("DOMContentLoaded", function () {
 
 
     /* =====================================================
-       FORMATO DE FECHA
+       6. FORMATO DE FECHA
     ===================================================== */
 
     function formatoFecha(fecha) {
 
         if (!fecha) return "";
 
-        const [anio, mes, dia] = fecha.split("-");
+        const [anio, mes, dia] = String(fecha).split("-");
 
         return `${dia}-${mes}-${anio}`;
 
@@ -96,295 +144,154 @@ document.addEventListener("DOMContentLoaded", function () {
 
 
     /* =====================================================
-       OBTENER CLIENTE
+       7. CARGAR INFORMACIÓN DESDE MYSQL
     ===================================================== */
 
-    function obtenerCliente(idCliente) {
+    async function cargarDatosDesdeBD() {
 
-        return CLIENTS.find(cliente =>
-            Number(cliente.id) === Number(idCliente)
-        );
+        try {
+
+            const [respuestaDeudas, respuestaFacturas] = await Promise.all([
+
+                consultarAPI(API_COBRANZA),
+
+                consultarAPI(`${API_COBRANZA}/facturas`)
+
+            ]);
+
+            deudas = obtenerLista(respuestaDeudas).map(registro => ({
+
+                ...registro,
+
+                id_order: Number(registro.id_order),
+
+                id_cliente: Number(registro.id_cliente),
+
+                sale_value: Number(registro.sale_value) || 0,
+
+                collection_value: Number(registro.collection_value) || 0,
+
+                saldo: Number(registro.saldo) || 0
+
+            }));
+
+
+            facturas = obtenerLista(respuestaFacturas).map(factura => ({
+
+                ...factura,
+
+                id_order: Number(factura.id_order),
+
+                id_cliente: Number(factura.id_cliente),
+
+                sale_value: Number(factura.sale_value) || 0,
+
+                detalles: Array.isArray(factura.detalles)
+                    ? factura.detalles
+                    : []
+
+            }));
+
+
+            cargarClientesFactura();
+
+            mostrarDeudasAbonos();
+
+            mostrarFacturas();
+
+        } catch (error) {
+
+            console.error("Error cargando información de cobranza:", error);
+
+            alert(`No se pudo cargar la información de cobranza: ${error.message}`);
+
+        }
 
     }
 
+
+    /* =====================================================
+       8. OBTENER NOMBRE DEL CLIENTE
+    ===================================================== */
 
     function obtenerNombreCliente(idCliente) {
 
-        const cliente = obtenerCliente(idCliente);
-
-        return cliente ? cliente.name_ctl : "Cliente no encontrado";
-
-    }
-
-
-    /* =====================================================
-       OBTENER PEDIDO
-    ===================================================== */
-
-    function obtenerPedido(idPedido) {
-
-        return T_ORDERS.find(pedido =>
-            Number(pedido.id) === Number(idPedido)
+        const factura = facturas.find(registro =>
+            Number(registro.id_cliente) === Number(idCliente)
         );
 
-    }
+        if (factura) return factura.name_ctl;
 
-
-    /* =====================================================
-       OBTENER DETALLES DE PEDIDO
-    ===================================================== */
-
-    function obtenerDetallesPedido(idPedido) {
-
-        return DETAILS.filter(detalle =>
-            Number(detalle.id_order) === Number(idPedido)
+        const deuda = deudas.find(registro =>
+            Number(registro.id_cliente) === Number(idCliente)
         );
 
+        return deuda ? deuda.name_ctl : "Cliente no encontrado";
+
     }
 
 
     /* =====================================================
-       OBTENER REFERENCIA
+       9. RESUMEN GENERAL DE DEUDAS POR CLIENTE
     ===================================================== */
 
-    function obtenerReferencia(idReferencia) {
+    function obtenerResumenCliente(idCliente) {
 
-        return REFERENCESS.find(referencia =>
-            Number(referencia.id) === Number(idReferencia)
+        const registros = deudas.filter(registro =>
+            Number(registro.id_cliente) === Number(idCliente)
         );
 
-    }
+        return {
 
+            totalFacturado: registros.reduce(
+                (total, registro) => total + registro.sale_value,
+                0
+            ),
 
-    /* =====================================================
-       PRECIO HISTÓRICO DEL DETALLE
-       
-       El precio oficial se obtiene de DETAILS.unit_price.
-       No se utiliza REFERENCESS.price para facturas
-       anteriores.
-    ===================================================== */
+            totalAbonado: registros.reduce(
+                (total, registro) => total + registro.collection_value,
+                0
+            ),
 
-    function obtenerPrecioUnitario(detalle) {
+            deudaPendiente: registros.reduce(
+                (total, registro) => total + registro.saldo,
+                0
+            ),
 
-        if (
-            detalle.unit_price === null ||
-            detalle.unit_price === undefined ||
-            detalle.unit_price === ""
-        ) {
-            return null;
-        }
+            facturasPendientes: registros.filter(registro =>
+                registro.saldo > 0
+            ).length
 
-        const precio = Number(detalle.unit_price);
-
-        return Number.isFinite(precio) && precio >= 0
-            ? precio
-            : null;
+        };
 
     }
 
 
     /* =====================================================
-       CALCULAR TOTAL OFICIAL DE FACTURA
-       
-       Total = SUM(lot * unit_price)
-    ===================================================== */
-
-    function calcularTotalFactura(idPedido) {
-
-        const detalles = obtenerDetallesPedido(idPedido);
-
-        return detalles.reduce((total, detalle) => {
-
-            const cantidad = Number(detalle.lot) || 0;
-            const precio = obtenerPrecioUnitario(detalle);
-
-            if (precio === null) {
-
-                console.warn(
-                    `El detalle de la factura ${idPedido} no tiene unit_price válido.`,
-                    detalle
-                );
-
-                return total;
-
-            }
-
-            return total + (cantidad * precio);
-
-        }, 0);
-
-    }
-
-
-    /* =====================================================
-       OBTENER REGISTRO DE COBRO DE UNA FACTURA
-    ===================================================== */
-
-    function obtenerRegistroCobro(idPedido) {
-
-        return COLLECTIONS.find(registro =>
-            Number(registro.id_order) === Number(idPedido)
-        );
-
-    }
-
-
-    /* =====================================================
-       CALCULAR SALDO DE FACTURA
-    ===================================================== */
-
-    function calcularSaldoFactura(registro) {
-
-        const pedido = obtenerPedido(registro.id_order);
-
-        if (!pedido) return 0;
-
-        const totalFactura = calcularTotalFactura(pedido.id);
-
-        const abonado = Number(registro.collection_value) || 0;
-
-        return Math.max(0, totalFactura - abonado);
-
-    }
-
-
-    /* =====================================================
-       CALCULAR ESTADO DE COBRO
-    ===================================================== */
-
-    function obtenerEstadoCobro(total, abonado) {
-
-        if (abonado >= total) {
-            return "PA";
-        }
-
-        if (abonado > 0) {
-            return "AB";
-        }
-
-        return "PE";
-
-    }
-
-
-    /* =====================================================
-       ACTUALIZAR VALORES OFICIALES DE COLLECTIONS
-       
-       sale_value siempre debe coincidir con DETAILS.
-       El valor abonado se conserva.
-    ===================================================== */
-
-    function actualizarValoresOficialesCobros() {
-
-        COLLECTIONS.forEach(registro => {
-
-            const pedido = obtenerPedido(registro.id_order);
-
-            if (!pedido) {
-
-                console.warn(
-                    "No se encontró el pedido asociado al registro de cobranza.",
-                    registro
-                );
-
-                return;
-
-            }
-
-            const totalFactura = calcularTotalFactura(pedido.id);
-
-            registro.sale_value = totalFactura;
-
-            const abonado = Number(registro.collection_value) || 0;
-
-            registro.status_cllt = obtenerEstadoCobro(
-                totalFactura,
-                abonado
-            );
-
-            if (abonado > totalFactura) {
-
-                console.warn(
-                    `La factura ${pedido.id} tiene abonos superiores al total.`,
-                    {
-                        totalFactura,
-                        abonado
-                    }
-                );
-
-            }
-
-        });
-
-    }
-
-
-    /* =====================================================
-       RESUMEN INDIVIDUAL DE FACTURAS
-    ===================================================== */
-
-    function obtenerResumenCobros() {
-
-        return COLLECTIONS.map(registro => {
-
-            const pedido = obtenerPedido(registro.id_order);
-
-            if (!pedido) return null;
-
-            const total = calcularTotalFactura(pedido.id);
-
-            const abonado = Number(registro.collection_value) || 0;
-
-            const saldo = Math.max(0, total - abonado);
-
-            return {
-
-                id_order: Number(pedido.id),
-
-                id_cliente: Number(pedido.id_cliente),
-
-                fecha: pedido.date_ord,
-
-                venta: total,
-
-                abonado: abonado,
-
-                saldo: saldo,
-
-                estado: obtenerEstadoCobro(total, abonado)
-
-            };
-
-        }).filter(registro => registro !== null);
-
-    }
-
-
-    /* =====================================================
-       MOSTRAR TABLA DE DEUDAS Y ABONOS
+       10. MOSTRAR TABLA DE DEUDAS Y ABONOS
     ===================================================== */
 
     function mostrarDeudasAbonos() {
 
         const filtro = filtroEstadoCobro.value;
 
-        let facturas = obtenerResumenCobros();
+        let registros = [...deudas];
 
         if (filtro !== "TODOS") {
 
-            facturas = facturas.filter(factura =>
-                factura.estado === filtro
+            registros = registros.filter(registro =>
+                registro.status_cllt === filtro
             );
 
         }
 
-        facturas.sort((a, b) =>
-            b.fecha.localeCompare(a.fecha)
+        registros.sort((a, b) =>
+            String(b.date_ord).localeCompare(String(a.date_ord))
         );
 
         tablaDeudasAbonos.innerHTML = "";
 
-        if (facturas.length === 0) {
+        if (registros.length === 0) {
 
             tablaDeudasAbonos.innerHTML = `
                 <tr>
@@ -399,14 +306,14 @@ document.addEventListener("DOMContentLoaded", function () {
         }
 
 
-        facturas.forEach(factura => {
+        registros.forEach(factura => {
 
             const nombre = obtenerNombreCliente(factura.id_cliente);
 
             let estadoTexto = "";
             let claseEstado = "";
 
-            switch (factura.estado) {
+            switch (factura.status_cllt) {
 
                 case "PA":
                     estadoTexto = "Pagado";
@@ -423,6 +330,10 @@ document.addEventListener("DOMContentLoaded", function () {
                     claseEstado = "text-danger";
                     break;
 
+                default:
+                    estadoTexto = "Sin estado";
+                    claseEstado = "textSecondary";
+
             }
 
 
@@ -432,7 +343,7 @@ document.addEventListener("DOMContentLoaded", function () {
                         class="btn btn-link btnAbrirAbono"
                         data-id="${factura.id_cliente}"
                         data-order="${factura.id_order}"
-                        title="Agregar abono">
+                        title="Agregar abono al cliente">
 
                         <i class="bi bi-receipt"></i>
 
@@ -459,13 +370,13 @@ document.addEventListener("DOMContentLoaded", function () {
 
                     <td>
                         <h6 class="textSecondary fw-semibold">
-                            ${formatoCOP(factura.venta)}
+                            ${formatoCOP(factura.sale_value)}
                         </h6>
                     </td>
 
                     <td>
                         <h6 class="textSecondary fw-semibold">
-                            ${formatoCOP(factura.abonado)}
+                            ${formatoCOP(factura.collection_value)}
                         </h6>
                     </td>
 
@@ -495,14 +406,14 @@ document.addEventListener("DOMContentLoaded", function () {
 
 
     /* =====================================================
-       FILTRAR DEUDAS POR ESTADO
+       11. FILTRAR DEUDAS POR ESTADO
     ===================================================== */
 
     filtroEstadoCobro.addEventListener("change", mostrarDeudasAbonos);
 
 
     /* =====================================================
-       ABRIR MODAL DE ABONO
+       12. ABRIR MODAL DE ABONO GENERAL DEL CLIENTE
     ===================================================== */
 
     tablaDeudasAbonos.addEventListener("click", function (e) {
@@ -512,22 +423,26 @@ document.addEventListener("DOMContentLoaded", function () {
         if (!boton) return;
 
         const idCliente = Number(boton.dataset.id);
-        const idPedido = Number(boton.dataset.order);
 
-        const factura = obtenerResumenCobros().find(registro =>
-            registro.id_order === idPedido &&
-            registro.id_cliente === idCliente
-        );
+        const resumen = obtenerResumenCliente(idCliente);
 
-        if (!factura || factura.saldo <= 0) return;
+        if (resumen.deudaPendiente <= 0) {
 
-        facturaAbonoSeleccionada = idPedido;
+            alert("Este cliente no tiene deudas pendientes.");
+
+            return;
+
+        }
+
+        facturaSeleccionada = idCliente;
 
 
-        // Identificadores
+        // Identificador del cliente
         document.getElementById("idClienteAbono").value = idCliente;
 
-        document.getElementById("idOrderAbono").value = idPedido;
+        // Se conserva el campo oculto por compatibilidad con el HTML.
+        // El abono ya no se limita a una factura específica.
+        document.getElementById("idOrderAbono").value = "";
 
 
         // Información del cliente
@@ -535,20 +450,20 @@ document.addEventListener("DOMContentLoaded", function () {
             obtenerNombreCliente(idCliente);
 
 
-        // Número de factura
+        // Cantidad de facturas pendientes
         document.getElementById("numeroFacturaAbono").textContent =
-            idPedido;
+            resumen.facturasPendientes;
 
 
-        // Valores de la factura
+        // Valores generales del cliente
         document.getElementById("ventaClienteAbono").textContent =
-            formatoCOP(factura.venta);
+            formatoCOP(resumen.totalFacturado);
 
         document.getElementById("abonadoClienteAbono").textContent =
-            formatoCOP(factura.abonado);
+            formatoCOP(resumen.totalAbonado);
 
         document.getElementById("saldoClienteAbono").textContent =
-            formatoCOP(factura.saldo);
+            formatoCOP(resumen.deudaPendiente);
 
 
         // Fecha actual
@@ -560,33 +475,27 @@ document.addEventListener("DOMContentLoaded", function () {
         const inputAbono = document.getElementById("valorNuevoAbono");
 
         inputAbono.value = "";
-        inputAbono.max = factura.saldo;
+        inputAbono.max = resumen.deudaPendiente;
 
 
         // Mostrar modal
-        const modal = bootstrap.Modal.getOrCreateInstance(
+        bootstrap.Modal.getOrCreateInstance(
             modalAbonarCliente
-        );
-
-        modal.show();
+        ).show();
 
     });
 
 
     /* =====================================================
-       REGISTRAR NUEVO ABONO
+       13. REGISTRAR ABONO GENERAL DEL CLIENTE
     ===================================================== */
 
-    formRegistrarAbono.addEventListener("submit", function (e) {
+    formRegistrarAbono.addEventListener("submit", async function (e) {
 
         e.preventDefault();
 
         const idCliente = Number(
             document.getElementById("idClienteAbono").value
-        );
-
-        const idPedido = Number(
-            document.getElementById("idOrderAbono").value
         );
 
         const fecha = document.getElementById("fechaAbono").value;
@@ -596,49 +505,20 @@ document.addEventListener("DOMContentLoaded", function () {
         );
 
 
-        // Consultar factura seleccionada
-        const registro = obtenerRegistroCobro(idPedido);
-
-        const pedido = obtenerPedido(idPedido);
-
-        if (!registro || !pedido) {
-
-            alert("No se encontró la factura seleccionada.");
-
-            return;
-
-        }
-
-
-        // Comprobar que el cliente corresponde a la factura
-        if (Number(pedido.id_cliente) !== idCliente) {
-
-            alert("La factura no corresponde al cliente seleccionado.");
-
-            return;
-
-        }
-
-
-        // Calcular total y saldo actual
-        const totalFactura = calcularTotalFactura(idPedido);
-
-        const abonadoActual = Number(registro.collection_value) || 0;
-
-        const saldoActual = Math.max(
-            0,
-            totalFactura - abonadoActual
-        );
-
-
-        // Validaciones
-        if (!fecha || !Number.isFinite(valorAbono) || valorAbono <= 0) {
+        // Validaciones básicas
+        if (
+            !idCliente ||
+            !fecha ||
+            !Number.isFinite(valorAbono) ||
+            valorAbono <= 0
+        ) {
 
             alert("Verifica la fecha y el valor del abono.");
 
             return;
 
         }
+
 
         if (fecha > obtenerFechaActual()) {
 
@@ -648,152 +528,139 @@ document.addEventListener("DOMContentLoaded", function () {
 
         }
 
-        if (valorAbono > saldoActual) {
+
+        // Consultar deuda total actual del cliente
+        const resumen = obtenerResumenCliente(idCliente);
+
+        if (resumen.deudaPendiente <= 0) {
+
+            alert("Este cliente no tiene deudas pendientes.");
+
+            return;
+
+        }
+
+
+        if (valorAbono > resumen.deudaPendiente) {
 
             alert(
-                `El abono no puede superar el saldo pendiente de ${formatoCOP(saldoActual)}.`
+                `El abono no puede superar la deuda pendiente de ${formatoCOP(resumen.deudaPendiente)}.`
             );
 
             return;
 
         }
 
-        if (saldoActual <= 0) {
 
-            alert("Esta factura ya se encuentra pagada.");
-
-            return;
-
-        }
-
-
-        /* ================================================
-           GUARDAR HISTORIAL DEL ABONO
-        ================================================ */
-
-        const nuevoIdPago =
-            COLLECTION_PAYMENTS.length > 0
-                ? Math.max(
-                    ...COLLECTION_PAYMENTS.map(p => Number(p.id_payment) || 0)
-                ) + 1
-                : 1;
-
-
-        const nuevoAbono = {
-
-            id_payment: nuevoIdPago,
-
-            id_cliente: idCliente,
-
-            id_order: idPedido,
-
-            date_payment: fecha,
-
-            amount_payment: valorAbono
-
-        };
-
-
-        COLLECTION_PAYMENTS.push(nuevoAbono);
-
-
-        /* ================================================
-           ACTUALIZAR ÚNICAMENTE LA FACTURA SELECCIONADA
-        ================================================ */
-
-        registro.collection_value =
-            abonadoActual + valorAbono;
-
-
-        // Actualizar estado de la factura
-        registro.status_cllt = obtenerEstadoCobro(
-            totalFactura,
-            registro.collection_value
+        const botonGuardar = formRegistrarAbono.querySelector(
+            'button[type="submit"]'
         );
 
+        if (botonGuardar) botonGuardar.disabled = true;
 
-        /* ================================================
-           ACTUALIZAR TABLA Y CERRAR MODAL
-        ================================================ */
 
-        mostrarDeudasAbonos();
+        try {
 
-        formRegistrarAbono.reset();
+            const respuesta = await consultarAPI(`${API_COBRANZA}/abonos`, {
 
-        facturaAbonoSeleccionada = null;
+                method: "POST",
 
-        bootstrap.Modal.getOrCreateInstance(
-            modalAbonarCliente
-        ).hide();
+                body: JSON.stringify({
 
-        alert("Abono registrado correctamente.");
+                    id_cliente: idCliente,
+
+                    date_payment: fecha,
+
+                    amount_payment: valorAbono
+
+                })
+
+            });
+
+
+            // Actualizar información desde MySQL
+            await cargarDatosDesdeBD();
+
+
+            // Cerrar modal
+            formRegistrarAbono.reset();
+
+            facturaSeleccionada = null;
+
+            bootstrap.Modal.getOrCreateInstance(
+                modalAbonarCliente
+            ).hide();
+
+
+            alert(
+                respuesta.mensaje || "Abono registrado correctamente."
+            );
+
+
+        } catch (error) {
+
+            console.error("Error registrando abono:", error);
+
+            alert(`No se pudo registrar el abono: ${error.message}`);
+
+        } finally {
+
+            if (botonGuardar) botonGuardar.disabled = false;
+
+        }
 
     });
 
 
     /* =====================================================
-       OBTENER INFORMACIÓN DE FACTURAS
-    ===================================================== */
-
-    function obtenerDatosFactura(idPedido) {
-
-        const pedido = obtenerPedido(idPedido);
-
-        if (!pedido) return null;
-
-        const cliente = obtenerCliente(pedido.id_cliente);
-
-        const detalles = obtenerDetallesPedido(idPedido);
-
-        return {
-
-            pedido,
-
-            cliente,
-
-            detalles,
-
-            total: calcularTotalFactura(idPedido)
-
-        };
-
-    }
-
-
-    /* =====================================================
-       CARGAR CLIENTES EN SELECT DE FACTURAS
+       14. CARGAR CLIENTES EN FILTRO DE FACTURAS
     ===================================================== */
 
     function cargarClientesFactura() {
+
+        const seleccionActual = filtroClienteFactura.value;
 
         filtroClienteFactura.innerHTML = `
             <option value="">Todos los clientes</option>
         `;
 
-        CLIENTS.forEach(cliente => {
+        const clientes = new Map();
+
+        facturas.forEach(factura => {
+
+            clientes.set(
+                Number(factura.id_cliente),
+                factura.name_ctl
+            );
+
+        });
+
+        clientes.forEach((nombre, id) => {
 
             filtroClienteFactura.innerHTML += `
 
-                <option value="${cliente.id}">
-                    ${cliente.name_ctl}
+                <option value="${id}">
+                    ${nombre}
                 </option>
 
             `;
 
         });
 
+        filtroClienteFactura.value = seleccionActual;
+
     }
 
 
     /* =====================================================
-       MOSTRAR FACTURAS
+       15. MOSTRAR FACTURAS
     ===================================================== */
 
-    function mostrarFacturas(listaPedidos = T_ORDERS) {
+    function mostrarFacturas(listaFacturas = facturas) {
 
         tablaFacturas.innerHTML = "";
 
-        if (listaPedidos.length === 0) {
+        if (listaFacturas.length === 0) {
 
             tablaFacturas.innerHTML = `
 
@@ -811,14 +678,7 @@ document.addEventListener("DOMContentLoaded", function () {
         }
 
 
-        listaPedidos.forEach(pedido => {
-
-            const nombreCliente = obtenerNombreCliente(
-                pedido.id_cliente
-            );
-
-            const total = calcularTotalFactura(pedido.id);
-
+        listaFacturas.forEach(factura => {
 
             tablaFacturas.innerHTML += `
 
@@ -826,19 +686,19 @@ document.addEventListener("DOMContentLoaded", function () {
 
                     <td>
                         <h6 class="textSecondary fw-semibold">
-                            ${formatoFecha(pedido.date_ord)}
+                            ${formatoFecha(factura.date_ord)}
                         </h6>
                     </td>
 
                     <td>
                         <h6 class="textSecondary fw-semibold">
-                            ${nombreCliente}
+                            ${factura.name_ctl}
                         </h6>
                     </td>
 
                     <td>
                         <h6 class="textSecondary fw-semibold">
-                            ${formatoCOP(total)}
+                            ${formatoCOP(factura.sale_value)}
                         </h6>
                     </td>
 
@@ -846,7 +706,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
                         <button type="button"
                             class="btn btn-link btnVerFactura"
-                            data-id="${pedido.id}"
+                            data-id="${factura.id_order}"
                             title="Ver factura">
 
                             <i class="bi bi-eye"></i>
@@ -865,7 +725,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
 
     /* =====================================================
-       FILTRAR FACTURAS
+       16. FILTRAR FACTURAS
     ===================================================== */
 
     function filtrarFacturas() {
@@ -874,14 +734,14 @@ document.addEventListener("DOMContentLoaded", function () {
 
         const idCliente = filtroClienteFactura.value;
 
-        let pedidosFiltrados = [...T_ORDERS];
+        let facturasFiltradas = [...facturas];
 
 
         // Filtro por fecha
         if (fecha !== "") {
 
-            pedidosFiltrados = pedidosFiltrados.filter(pedido =>
-                pedido.date_ord === fecha
+            facturasFiltradas = facturasFiltradas.filter(factura =>
+                factura.date_ord === fecha
             );
 
         }
@@ -890,32 +750,42 @@ document.addEventListener("DOMContentLoaded", function () {
         // Filtro por cliente
         if (idCliente !== "") {
 
-            pedidosFiltrados = pedidosFiltrados.filter(pedido =>
-                Number(pedido.id_cliente) === Number(idCliente)
+            facturasFiltradas = facturasFiltradas.filter(factura =>
+                Number(factura.id_cliente) === Number(idCliente)
             );
 
         }
 
 
         // Ordenar por fecha descendente
-        pedidosFiltrados.sort((a, b) =>
-            b.date_ord.localeCompare(a.date_ord)
+        facturasFiltradas.sort((a, b) =>
+            String(b.date_ord).localeCompare(String(a.date_ord))
         );
 
 
-        mostrarFacturas(pedidosFiltrados);
+        mostrarFacturas(facturasFiltradas);
 
     }
 
 
-    btnBuscarFacturas.addEventListener(
-        "click",
-        filtrarFacturas
-    );
+    btnBuscarFacturas.addEventListener("click", filtrarFacturas);
 
 
     /* =====================================================
-       ABRIR MODAL DE FACTURA
+       17. OBTENER INFORMACIÓN DE UNA FACTURA
+    ===================================================== */
+
+    function obtenerDatosFactura(idPedido) {
+
+        return facturas.find(factura =>
+            Number(factura.id_order) === Number(idPedido)
+        ) || null;
+
+    }
+
+
+    /* =====================================================
+       18. ABRIR MODAL DE FACTURA
     ===================================================== */
 
     tablaFacturas.addEventListener("click", function (e) {
@@ -930,33 +800,28 @@ document.addEventListener("DOMContentLoaded", function () {
 
         if (!datos) return;
 
-        pedidoSeleccionado = datos.pedido;
-
-
-        const cliente = datos.cliente;
-
-        const detalles = datos.detalles;
+        facturaSeleccionada = datos;
 
 
         // Encabezado
         document.getElementById("numeroFactura").textContent =
-            pedidoSeleccionado.id;
+            datos.id_order;
 
         document.getElementById("fechaFactura").textContent =
-            formatoFecha(pedidoSeleccionado.date_ord);
+            formatoFecha(datos.date_ord);
 
 
         // Cliente
         document.getElementById("nombreClienteFactura").textContent =
-            cliente ? cliente.name_ctl : "Cliente no encontrado";
+            datos.name_ctl || "Cliente no encontrado";
 
         document.getElementById("direccionClienteFactura").textContent =
-            cliente ? cliente.address_ctl || "" : "";
+            datos.address_ctl || "";
 
 
         // Título del modal
         document.getElementById("tituloModalFactura").textContent =
-            `Factura #${pedidoSeleccionado.id}`;
+            `Factura #${datos.id_order}`;
 
 
         // Detalles
@@ -964,19 +829,14 @@ document.addEventListener("DOMContentLoaded", function () {
 
         tablaDetalle.innerHTML = "";
 
-
-        detalles.forEach(detalle => {
-
-            const referencia = obtenerReferencia(
-                detalle.id_reference
-            );
+        datos.detalles.forEach(detalle => {
 
             const cantidad = Number(detalle.lot) || 0;
 
-            const precio = obtenerPrecioUnitario(detalle);
+            const precio = Number(detalle.unit_price) || 0;
 
-            const subtotal = precio === null
-                ? 0
+            const subtotal = detalle.subtotal !== undefined
+                ? Number(detalle.subtotal)
                 : cantidad * precio;
 
 
@@ -985,7 +845,7 @@ document.addEventListener("DOMContentLoaded", function () {
                 <tr>
 
                     <td class="textSecondary fw-semibold">
-                        ${referencia ? referencia.name_ref : "Referencia no encontrada"}
+                        ${detalle.name_ref || "Referencia no encontrada"}
                     </td>
 
                     <td class="textSecondary fw-semibold">
@@ -1005,7 +865,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
         // Total oficial
         document.getElementById("totalFactura").textContent =
-            formatoCOP(datos.total);
+            formatoCOP(datos.sale_value);
 
 
         // Mostrar modal
@@ -1017,12 +877,12 @@ document.addEventListener("DOMContentLoaded", function () {
 
 
     /* =====================================================
-       DESCARGAR FACTURA PDF
+       19. DESCARGAR FACTURA PDF
     ===================================================== */
 
     btnDescargarFactura.addEventListener("click", function () {
 
-        if (!pedidoSeleccionado) return;
+        if (!facturaSeleccionada || typeof facturaSeleccionada !== "object") return;
 
 
         // Comprobar jsPDF
@@ -1039,18 +899,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
         const doc = new jsPDF();
 
-
-        const cliente = obtenerCliente(
-            pedidoSeleccionado.id_cliente
-        );
-
-        const detalles = obtenerDetallesPedido(
-            pedidoSeleccionado.id
-        );
-
-        const total = calcularTotalFactura(
-            pedidoSeleccionado.id
-        );
+        const factura = facturaSeleccionada;
 
 
         /* ================================================
@@ -1069,7 +918,7 @@ document.addEventListener("DOMContentLoaded", function () {
         doc.setFontSize(15);
 
         doc.text(
-            `Factura #${pedidoSeleccionado.id}`,
+            `Factura #${factura.id_order}`,
             196,
             20,
             { align: "right" }
@@ -1079,7 +928,7 @@ document.addEventListener("DOMContentLoaded", function () {
         doc.setFontSize(11);
 
         doc.text(
-            `Fecha: ${formatoFecha(pedidoSeleccionado.date_ord)}`,
+            `Fecha: ${formatoFecha(factura.date_ord)}`,
             196,
             28,
             { align: "right" }
@@ -1097,13 +946,13 @@ document.addEventListener("DOMContentLoaded", function () {
         doc.setFontSize(11);
 
         doc.text(
-            cliente ? cliente.name_ctl : "Cliente no encontrado",
+            factura.name_ctl || "Cliente no encontrado",
             14,
             53
         );
 
         doc.text(
-            cliente ? cliente.address_ctl || "" : "",
+            factura.address_ctl || "",
             14,
             60
         );
@@ -1113,26 +962,19 @@ document.addEventListener("DOMContentLoaded", function () {
            DETALLES DE PRODUCTOS
         ================================================ */
 
-        const filas = detalles.map(detalle => {
-
-            const referencia = obtenerReferencia(
-                detalle.id_reference
-            );
+        const filas = factura.detalles.map(detalle => {
 
             const cantidad = Number(detalle.lot) || 0;
 
-            const precio = obtenerPrecioUnitario(detalle);
+            const precio = Number(detalle.unit_price) || 0;
 
-            const subtotal = precio === null
-                ? 0
+            const subtotal = detalle.subtotal !== undefined
+                ? Number(detalle.subtotal)
                 : cantidad * precio;
-
 
             return [
 
-                referencia
-                    ? referencia.name_ref
-                    : "Referencia no encontrada",
+                detalle.name_ref || "Referencia no encontrada",
 
                 cantidad,
 
@@ -1191,7 +1033,7 @@ document.addEventListener("DOMContentLoaded", function () {
         doc.setFont(undefined, "bold");
 
         doc.text(
-            `Valor total: ${formatoCOP(total)}`,
+            `Valor total: ${formatoCOP(factura.sale_value)}`,
             196,
             posicionTotal,
             { align: "right" }
@@ -1203,38 +1045,25 @@ document.addEventListener("DOMContentLoaded", function () {
         ================================================ */
 
         doc.save(
-            `Factura_${pedidoSeleccionado.id}.pdf`
+            `Factura_${factura.id_order}.pdf`
         );
 
     });
 
 
     /* =====================================================
-       INICIALIZAR MÓDULO
+       20. INICIALIZAR MÓDULO
     ===================================================== */
 
-    actualizarValoresOficialesCobros();
-
-    cargarClientesFactura();
-
-    mostrarDeudasAbonos();
-
-    mostrarFacturas();
+    cargarDatosDesdeBD();
 
 
     /* =====================================================
-       FUNCIONES GLOBALES
+       21. FUNCIONES GLOBALES
     ===================================================== */
 
-    window.actualizarTablaDeudasAbonos = function () {
+    window.actualizarTablaDeudasAbonos = cargarDatosDesdeBD;
 
-        actualizarValoresOficialesCobros();
-
-        mostrarDeudasAbonos();
-
-    };
-
-
-    window.actualizarTablaFacturas = filtrarFacturas;
+    window.actualizarTablaFacturas = cargarDatosDesdeBD;
 
 });

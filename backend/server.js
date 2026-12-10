@@ -9,6 +9,8 @@ import clientesRoutes from "./routes/clientesRoutes.js";
 import inventarioRoutes from "./routes/inventarioRoutes.js";
 import referenciasRoutes from "./routes/referenciasRoutes.js";
 import pedidosRoutes from "./routes/pedidosRoutes.js";
+import cobranzaRoutes from "./routes/cobranzaRoutes.js";
+import economiaRoutes from "./routes/economiaRoutes.js";
 
 dotenv.config();
 
@@ -40,6 +42,8 @@ app.use("/api/clientes", clientesRoutes);
 app.use("/api/inventario", inventarioRoutes);
 app.use("/api/referencias", referenciasRoutes);
 app.use("/api/pedidos", pedidosRoutes);
+app.use("/api/cobranza", cobranzaRoutes);
+app.use("/api/economia", economiaRoutes);
 
 // ========================================
 // VERIFICAR CONEXIÓN A MYSQL

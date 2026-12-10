@@ -1,53 +1,74 @@
+
 module.exports = function (grunt) {
-  grunt.initConfig({
-    sass: {
-      dist: {
-        options: {
-          implementation: require("sass"),
-          sourceMap: true,
-        },
-        files: [
-          {
-            expand: true,
-            cwd: "css", // carpeta donde están tus .scss
-            src: ["*.scss"], // todos los archivos .scss
-            dest: "css", // donde se guardarán los .css
-            ext: ".css",
-          },
-        ],
-      },
-    },
 
-    watch: {
-      sass: {
-        files: ["css/*.scss"], // archivos a vigilar
-        tasks: ["sass"], // tarea que se ejecuta
-      },
-    },
+    grunt.initConfig({
 
-    browserSync: {
-      dev: {
-        bsFiles: {
-          src: [
-            "css/*.css", // archivos CSS compilados
-            "*.html", // tus archivos HTML
-            "js/*.js", // si tienes JavaScript
-          ],
+        // ==========================================
+        // COMPILAR SASS
+        // ==========================================
+        sass: {
+            dist: {
+                options: {
+                    implementation: require("sass"),
+                    sourceMap: true
+                },
+                files: [
+                    {
+                        expand: true,
+                        cwd: "css",
+                        src: ["*.scss"],
+                        dest: "css",
+                        ext: ".css"
+                    }
+                ]
+            }
         },
-        options: {
-          watchTask: true,
-          server: {
-            baseDir: "./", // carpeta raíz de tu proyecto
-          },
-           startPath: "index.html"
-        },
-      },
-    },
-  });
-  grunt.loadNpmTasks("grunt-contrib-watch");
-  grunt.loadNpmTasks("grunt-sass");
-  grunt.loadNpmTasks("grunt-browser-sync");
 
-  // Tarea principal
-  grunt.registerTask("default", ["sass", "browserSync", "watch"]);
+        // ==========================================
+        // VIGILAR CAMBIOS
+        // ==========================================
+        watch: {
+            sass: {
+                files: ["css/*.scss"],
+                tasks: ["sass"]
+            }
+        },
+
+        // ==========================================
+        // SERVIDOR LOCAL
+        // ==========================================
+        browserSync: {
+            dev: {
+                bsFiles: {
+                    src: [
+                        "*.html",
+                        "css/*.css",
+                        "javasScript/*.js"
+                    ]
+                },
+                options: {
+                    watchTask: true,
+                    server: {
+                        baseDir: "./"
+                    },
+                    startPath: "index.html"
+                }
+            }
+        }
+
+    });
+
+    grunt.loadNpmTasks("grunt-contrib-watch");
+    grunt.loadNpmTasks("grunt-sass");
+    grunt.loadNpmTasks("grunt-browser-sync");
+
+    // ==========================================
+    // TAREA PRINCIPAL
+    // ==========================================
+    grunt.registerTask("default", [
+        "sass",
+        "browserSync",
+        "watch"
+    ]);
+
 };

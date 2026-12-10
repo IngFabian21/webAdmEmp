@@ -6,6 +6,7 @@ document.addEventListener("DOMContentLoaded", function () {
     // =====================================================
 
     const API_CLIENTES = "http://localhost:3000/api/clientes";
+    const API_PEDIDOS = "http://localhost:3000/api/pedidos";
 
     const buscarCliente = document.getElementById("buscarCliente");
     const tablaClientes = document.getElementById("tablaClientes");
@@ -35,10 +36,11 @@ document.addEventListener("DOMContentLoaded", function () {
         "Septiembre", "Octubre", "Noviembre", "Diciembre"
     ];
 
-    // Los clientes ahora provienen de MySQL.
-    let clientes = [];
+    // Los clientes y pedidos ahora provienen de MySQL.
+        let clientes = [];
+        let pedidos = [];
 
-    let graficoClientes = null;
+        let graficoClientes = null;
 
     // =====================================================
     // 2. COMUNICACIÓN CON EL BACKEND
@@ -171,10 +173,26 @@ document.addEventListener("DOMContentLoaded", function () {
 
             mostrarClientes();
 
-            // Las estadísticas se actualizan cuando llegan
-            // los clientes desde MySQL.
+            // Consultar los pedidos reales desde MySQL.
+            try {
+              pedidos = await solicitarAPI(API_PEDIDOS);
+            } catch (error) {
+              console.error(
+                "Error al cargar pedidos para estadísticas:",
+                error,
+              );
+
+              pedidos = [];
+
+              if (contenedorGrafico) {
+                contenedorGrafico.textContent =
+                  "No se pudieron cargar los pedidos para las estadísticas.";
+              }
+            }
+
+            // Actualizar estadísticas.
             if (selectorAnio) {
-                cargarAnios();
+              cargarAnios();
             }
 
         } catch (error) {
@@ -473,49 +491,43 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     function cargarAnios() {
+      if (!selectorAnio) return;
 
-        if (!selectorAnio) return;
+      const anios = [
+        ...new Set(
+          pedidos
+            .map((pedido) => obtenerAnioPedido(pedido.date_ord))
+            .filter((anio) => anio !== null),
+        ),
+      ].sort((a, b) => b - a);
 
-        if (typeof T_ORDERS === "undefined") {
-            console.error("No se encontró T_ORDERS.");
-            return;
-        }
+      selectorAnio.innerHTML = "";
 
-        const anios = [...new Set(
-            T_ORDERS
-                .map(pedido => obtenerAnioPedido(pedido.date_ord))
-                .filter(anio => anio !== null)
-        )].sort((a, b) => b - a);
+      if (anios.length === 0) {
+        const opcion = document.createElement("option");
 
-        selectorAnio.innerHTML = "";
+        opcion.value = "";
+        opcion.textContent = "No hay años registrados";
 
-        if (anios.length === 0) {
-
-            const opcion = document.createElement("option");
-
-            opcion.value = "";
-            opcion.textContent = "No hay años registrados";
-
-            selectorAnio.appendChild(opcion);
-
-            mostrarEstadisticas();
-
-            return;
-        }
-
-        anios.forEach(anio => {
-
-            const opcion = document.createElement("option");
-
-            opcion.value = anio;
-            opcion.textContent = anio;
-
-            selectorAnio.appendChild(opcion);
-        });
-
-        selectorAnio.value = anios[0];
+        selectorAnio.appendChild(opcion);
 
         mostrarEstadisticas();
+
+        return;
+      }
+
+      anios.forEach((anio) => {
+        const opcion = document.createElement("option");
+
+        opcion.value = anio;
+        opcion.textContent = anio;
+
+        selectorAnio.appendChild(opcion);
+      });
+
+      selectorAnio.value = anios[0];
+
+      mostrarEstadisticas();
     }
 
     // =====================================================
@@ -523,57 +535,40 @@ document.addEventListener("DOMContentLoaded", function () {
     // =====================================================
 
     function obtenerEstadisticas(anioSeleccionado) {
+      const estadisticas = {};
 
-        const estadisticas = {};
+      clientes.forEach((cliente) => {
+        estadisticas[cliente.id] = Array(12).fill(0);
+      });
 
-        clientes.forEach(cliente => {
-            estadisticas[cliente.id] = Array(12).fill(0);
-        });
+      pedidos.forEach((pedido) => {
+        const anio = obtenerAnioPedido(pedido.date_ord);
+        const mes = obtenerMesPedido(pedido.date_ord);
 
-        if (
-            typeof T_ORDERS === "undefined" ||
-            typeof DETAILS === "undefined"
-        ) {
-            console.error("No se encontraron T_ORDERS o DETAILS.");
-            return estadisticas;
+        if (anio !== Number(anioSeleccionado) || mes === null) {
+          return;
         }
 
-        T_ORDERS.forEach(pedido => {
+        const clienteId = pedido.id_cliente;
 
-            const anio = obtenerAnioPedido(pedido.date_ord);
-            const mes = obtenerMesPedido(pedido.date_ord);
+        if (!Object.prototype.hasOwnProperty.call(estadisticas, clienteId)) {
+          return;
+        }
 
-            if (
-                anio !== Number(anioSeleccionado) ||
-                mes === null
-            ) {
-                return;
-            }
+        // Los detalles vienen incluidos en cada pedido
+        // desde la API de pedidos.
+        const detalles = pedido.detalles || [];
 
-            const clienteId = pedido.id_cliente;
+        detalles.forEach((detalle) => {
+          const cantidad = Number(detalle.lot) || 0;
 
-            if (!Object.prototype.hasOwnProperty.call(
-                estadisticas,
-                clienteId
-            )) {
-                return;
-            }
-
-            DETAILS.forEach(detalle => {
-
-                if (String(detalle.id_order) !== String(pedido.id)) {
-                    return;
-                }
-
-                const cantidad = Number(detalle.lot) || 0;
-
-                if (cantidad > 0) {
-                    estadisticas[clienteId][mes] += cantidad;
-                }
-            });
+          if (cantidad > 0) {
+            estadisticas[clienteId][mes] += cantidad;
+          }
         });
+      });
 
-        return estadisticas;
+      return estadisticas;
     }
 
     // =====================================================
